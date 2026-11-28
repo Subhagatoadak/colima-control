@@ -1,5 +1,7 @@
-# Builds the website, the macOS DMG and the Linux package, then publishes them to GitHub Pages.
-name: Website & downloads
+# Checks that the website, the macOS DMG and the Linux package build. The old address
+# (subhagatoadak.github.io/colima-control) now redirects to https://colima-control.github.io,
+# which is published with ./PublishSite.command.
+name: Build check & redirect
 on:
   push:
     branches: [main]
@@ -32,10 +34,20 @@ jobs:
         run: ./BuildLinux.command _site/downloads/colima-control-linux.tar.gz
       - name: Checksums
         run: cd _site/downloads && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Redirect the old address to colima-control.github.io
+        run: |
+          mkdir -p _redirect
+          cat > _redirect/index.html <<'HTML'
+          <!doctype html><meta charset="utf-8"><title>Colima Control has moved</title>
+          <meta http-equiv="refresh" content="0; url=https://colima-control.github.io/">
+          <script>location.replace('https://colima-control.github.io' + location.pathname.replace(/^\/colima-control/, '') + location.hash)</script>
+          <p>Colima Control now lives at <a href="https://colima-control.github.io/">colima-control.github.io</a>.</p>
+          HTML
+          cp _redirect/index.html _redirect/404.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: _redirect
   deploy:
     needs: build
     runs-on: ubuntu-latest

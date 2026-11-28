@@ -13,7 +13,7 @@ Containers, images, volumes, builds, memory, disk and external drives, all in on
   <img alt="Tests" src="https://img.shields.io/badge/tests-58%20passing-2ea44f">
 </p>
 
-<p align="center"><a href="https://subhagatoadak.github.io/colima-control/"><b>🌐 Website</b></a> · <a href="https://subhagatoadak.github.io/colima-control/docs.html"><b>📖 Docs</b></a> · <a href="https://subhagatoadak.github.io/colima-control/downloads/Colima-Control-macOS.dmg"><b>⬇️ macOS DMG</b></a> · <a href="https://subhagatoadak.github.io/colima-control/downloads/colima-control-linux.tar.gz">Linux (experimental)</a></p>
+<p align="center"><a href="https://colima-control.github.io/"><b>🌐 Website</b></a> · <a href="https://colima-control.github.io/docs.html"><b>📖 Docs</b></a> · <a href="https://colima-control.github.io/downloads/Colima-Control-macOS.dmg"><b>⬇️ macOS DMG</b></a> · <a href="https://colima-control.github.io/downloads/colima-control-linux.tar.gz">Linux (experimental)</a></p>
 
 ---
 
@@ -153,7 +153,7 @@ flowchart LR
 
 ## Website
 
-The site in `site/` is built by `node site/build.mjs`. It reuses the app's own `learn.js` diagrams and guides and the icons from `app.js`, so the docs always match the app. On every push to `main`, the **Website & downloads** workflow runs the tests, builds the site, the DMG and the Linux package, and publishes them to GitHub Pages.
+The site in `site/` is built by `node site/build.mjs`. It reuses the app's own `learn.js` diagrams and guides and the icons from `app.js`, so the docs always match the app. It is published at **https://colima-control.github.io** (repo `colima-control/colima-control.github.io`) by running `./PublishSite.command`. That script runs the tests, builds the site, the DMG and the Linux package with checksums, and pushes them using your normal GitHub login. On every push to `main`, the **Build check & redirect** workflow checks that everything builds and keeps the old address redirecting here.
 
 ## Testing
 
