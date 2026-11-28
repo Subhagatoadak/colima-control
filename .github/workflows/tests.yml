@@ -1,0 +1,13 @@
+# Runs the test suite on every pull request and on pushes to branches other than main (main is tested by the Pages build).
+name: Tests
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv run --no-project python -m unittest -v test_control.py

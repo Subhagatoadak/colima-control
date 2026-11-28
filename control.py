@@ -41,7 +41,7 @@ def action(d):
     if a=="vm-start":
         cpu=int(d.get("cpu",2)); mem=int(d.get("memory",2)); disk=int(d.get("disk",30))
         if not (1 <= cpu <= 16 and 1 <= mem <= 64 and 10 <= disk <= 2000): raise ValueError("Invalid resource limits")
-        return run(COLIMA+["start","--cpu",str(cpu),"--memory",str(mem),"--disk",str(disk),"--runtime","docker","--vm-type","vz","--mount-type","virtiofs"],300)
+        return run(COLIMA+["start","--cpu",str(cpu),"--memory",str(mem),"--disk",str(disk),"--runtime","docker"]+(["--vm-type","vz","--mount-type","virtiofs"] if sys.platform=="darwin" else []),300)  # Linux: Colima's defaults (QEMU)
     if a=="vm-start-current": return run(COLIMA+["start"],300)  # keeps the profile's existing CPU/RAM/disk
     if a in ("vm-stop","vm-restart"): return run(COLIMA+[a[3:]],180)
     if a=="vm-info":

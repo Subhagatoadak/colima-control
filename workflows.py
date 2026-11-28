@@ -195,16 +195,17 @@ class Workflows:
             st["seconds"] = round(time.monotonic() - t0, 1)
             st["status"] = "cancelled" if j["cancel"] else "success" if step_ok else ("warning" if s.get("continue_on_error") else "failed")
             if not step_ok and not s.get("continue_on_error"): ok = False
-        j["status"] = "cancelled" if j["cancel"] else "success" if ok else "failed"
-        j["code"] = 0 if ok else 1
+        final = "cancelled" if j["cancel"] else "success" if ok else "failed"
         total = round(time.monotonic() - started, 1)
-        out(f"━━ Workflow {j['status']} in {total}s")
+        out(f"━━ Workflow {final} in {total}s")
         with self.lock:
-            self.history.appendleft({"workflow": wf["name"], "job": j["id"], "status": j["status"], "seconds": total, "trigger": j["trigger"], "time": time.strftime("%Y-%m-%d %H:%M:%S")})
+            self.history.appendleft({"workflow": wf["name"], "job": j["id"], "status": final, "seconds": total, "trigger": j["trigger"], "time": time.strftime("%Y-%m-%d %H:%M:%S")})
             self.a.save("workflow-history.json", list(self.history))
-        self.a.log(f"Workflow {wf['name']} {j['status']} in {total}s")
-        if j["status"] == "failed":
+        self.a.log(f"Workflow {wf['name']} {final} in {total}s")
+        if final == "failed":
             self.a.events_watch.notify("Workflow failed", f"{wf['name']} failed. Open Workflows for the output.")
+        j["code"] = 0 if ok else 1
+        j["status"] = final  # last, so anyone waiting sees history and notifications already done
 
     def cancel(self, job_id):
         j = self.a.jobs.get(self.c.identifier(job_id))

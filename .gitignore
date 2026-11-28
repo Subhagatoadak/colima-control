@@ -10,3 +10,5 @@ __pycache__/
 # never commit local state or keys
 *.key
 state/
+_site/
+colima-control-linux.tar.gz

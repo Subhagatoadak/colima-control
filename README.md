@@ -13,6 +13,8 @@ Containers, images, volumes, builds, memory, disk and external drives, all in on
   <img alt="Tests" src="https://img.shields.io/badge/tests-58%20passing-2ea44f">
 </p>
 
+<p align="center"><a href="https://subhagatoadak.github.io/colima-control/"><b>🌐 Website</b></a> · <a href="https://subhagatoadak.github.io/colima-control/docs.html"><b>📖 Docs</b></a> · <a href="https://subhagatoadak.github.io/colima-control/downloads/Colima-Control-macOS.dmg"><b>⬇️ macOS DMG</b></a> · <a href="https://subhagatoadak.github.io/colima-control/downloads/colima-control-linux.tar.gz">Linux (experimental)</a></p>
+
 ---
 
 ## Why
@@ -53,7 +55,9 @@ COLIMA_PROFILE=work ./Start.command  # use another Colima profile
 | `./BuildNative.command` | `Colima Control.app`: a window plus a menu-bar item |
 | `./BuildDMG.command` | `Colima Control.dmg`: drag the app to Applications |
 
-Both need the Xcode Command Line Tools. The app is ad-hoc signed, not notarized. The first time on another Mac, right-click it and choose Open.
+`./BuildLinux.command` packages the browser dashboard for Colima on Linux (experimental: the Mac-only storage, eject guard and notification features are left out). There is no Windows build because Colima doesn't run on Windows. From Windows, use remote access over Tailscale in a browser.
+
+Both macOS builds need the Xcode Command Line Tools. The app is ad-hoc signed, not notarized. The first time on another Mac, right-click it and choose Open.
 
 ## Using it
 
@@ -146,6 +150,10 @@ flowchart LR
 - **Private state:** state lives in `~/.colima-control/<profile>` with mode 700.
 - **Trusted projects only:** Dockerfiles and Compose files can run arbitrary build steps.
 - **Never expose Docker:** don't make the Docker socket or this dashboard reachable beyond your own devices.
+
+## Website
+
+The site in `site/` is built by `node site/build.mjs`. It reuses the app's own `learn.js` diagrams and guides and the icons from `app.js`, so the docs always match the app. On every push to `main`, the **Website & downloads** workflow runs the tests, builds the site, the DMG and the Linux package, and publishes them to GitHub Pages.
 
 ## Testing
 
