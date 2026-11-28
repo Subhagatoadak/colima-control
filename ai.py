@@ -4,7 +4,7 @@ The model sees allowlisted numbers and states (no logs, environment variables, l
 It may only *recommend* actions from a fixed vocabulary; every recommendation is re-validated here and
 shown to the user, who applies it through the dashboard's normal confirmed actions.
 """
-import json, os, re, urllib.error, urllib.request
+import time, json, os, re, urllib.error, urllib.request
 
 MODEL = os.environ.get("COLIMA_GEMINI_MODEL", "gemini-3.8-flash")
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -73,14 +73,18 @@ class Gemini:
         body = {"systemInstruction": {"parts": [{"text": SYSTEM}]}, "contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg}
         req = urllib.request.Request(ENDPOINT.format(model=MODEL), json.dumps(body).encode(),
                                      {"Content-Type": "application/json", "x-goog-api-key": key}, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp: data = json.load(resp)
-        except urllib.error.HTTPError as e:
-            try: msg = json.load(e).get("error", {}).get("message", "")
-            except ValueError: msg = ""
-            raise ValueError(f"Gemini API error {e.code}: {msg[:300] or e.reason}")
-        except (urllib.error.URLError, TimeoutError) as e:
-            raise ValueError("Could not reach Gemini: " + str(getattr(e, "reason", e)))
+        for attempt in range(2):  # one retry for "busy" answers (rate limit, overloaded, transient server error)
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp: data = json.load(resp)
+                break
+            except urllib.error.HTTPError as e:
+                try: msg = json.load(e).get("error", {}).get("message", "")
+                except ValueError: msg = ""
+                if e.code in (429, 500, 503) and attempt == 0: time.sleep(3); continue
+                hint = {400: " Check the model name (COLIMA_GEMINI_MODEL).", 401: " The API key is not valid.", 403: " The API key is not allowed to use this model.", 404: " Model not found; check COLIMA_GEMINI_MODEL.", 429: " Rate limit reached; try again in a minute.", 503: " Gemini is overloaded; try again shortly."}.get(e.code, "")
+                raise ValueError(f"Gemini API error {e.code}: {msg[:300] or e.reason}.{hint}")
+            except (urllib.error.URLError, TimeoutError) as e:
+                raise ValueError("Could not reach Gemini: " + str(getattr(e, "reason", e)))
         cand = (data.get("candidates") or [{}])[0]
         text = "".join(p.get("text", "") for p in (cand.get("content") or {}).get("parts", []) if not p.get("thought"))
         if not text: raise ValueError("Gemini returned no answer (finish reason: " + str(cand.get("finishReason", "unknown")) + ")")

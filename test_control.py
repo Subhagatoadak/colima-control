@@ -145,6 +145,20 @@ class GeminiTests(unittest.TestCase):
         self.env=patch.dict("os.environ",{},clear=False);self.env.start()
         import os;os.environ.pop("GEMINI_API_KEY",None);os.environ.pop("GOOGLE_API_KEY",None)
     def tearDown(self):self.env.stop();self.tmp.cleanup()
+    def test_busy_gemini_is_retried_once(self):
+        import io,urllib.error
+        os.environ["GEMINI_API_KEY"]="AIzaENVKEY0123456789abcdef"
+        ok=io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"text":"hi"}]}}]}).encode())
+        busy=urllib.error.HTTPError("u",503,"busy",{},io.BytesIO(b'{"error":{"message":"overloaded"}}'))
+        class R:
+            def __enter__(s):return ok
+            def __exit__(s,*a):return False
+        with patch("urllib.request.urlopen",side_effect=[busy,R()]) as u,patch("time.sleep"):
+            self.assertEqual(self.g.ai.generate("x"),"hi")
+        self.assertEqual(u.call_count,2)
+        bad=urllib.error.HTTPError("u",401,"no",{},io.BytesIO(b'{"error":{"message":"API key not valid"}}'))
+        with patch("urllib.request.urlopen",side_effect=[bad]),self.assertRaises(ValueError) as e:self.g.ai.generate("x")
+        self.assertIn("not valid",str(e.exception))
     def test_key_storage_private_and_hidden(self):
         import os,stat
         with self.assertRaises(ValueError):self.a.action({"action":"memguard-ai-key","key":"bad key!"})

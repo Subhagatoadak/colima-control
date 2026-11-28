@@ -826,8 +826,11 @@ async function memoryAI(root) {
   if (!st.configured) { root.append(card('Connect Gemini', [h('p', { style: 'margin-bottom:14px' }, 'Gemini reviews your memory usage and suggests fixes you can apply with one click. Get a free API key at aistudio.google.com.'), aiKeyBox(st)])); return }
   const ta = h('textarea', { rows: 3, placeholder: 'Optional: describe the problem, e.g. "postgres keeps restarting at night"', style: 'font-family:inherit;font-size:13.5px' });
   root.append(card('Ask Gemini', [ta, h('div', { class: 'actions', style: 'margin-top:12px' }, B('Analyze my memory', async b => {
-    b.disabled = true; b.classList.add('loading'); box.replaceChildren(h('p', { class: 'muted' }, 'Gemini is reviewing a snapshot of your VM and containers…'));
-    const r = await call('memguard-ai', { problem: ta.value }); b.disabled = false; b.classList.remove('loading');
+    b.disabled = true; b.classList.add('loading'); box.dataset.keep = '1';  // pause Live refresh so the answer is not wiped
+    const wait = h('p', { class: 'muted' }, 'Gemini is reviewing a snapshot of your VM and containers…'), t0 = Date.now();
+    const tick = setInterval(() => wait.textContent = `Gemini is reviewing a snapshot of your VM and containers… ${Math.round((Date.now() - t0) / 1000)} s (usually 15–30 s)`, 1000);
+    box.replaceChildren(wait);
+    const r = await call('memguard-ai', { problem: ta.value }); clearInterval(tick); b.disabled = false; b.classList.remove('loading');
     if (!r.ok) return box.replaceChildren(errorBox(r));
     const a = r.advice;
     box.replaceChildren(card(null, [h('div', { style: 'display:flex;gap:10px;align-items:center;margin-bottom:10px' }, pill('Risk: ' + a.risk, a.risk === 'high' ? 'bad' : a.risk === 'medium' ? 'warn' : ''), h('b', {}, 'Summary')), h('p', {}, a.summary),
@@ -998,6 +1001,7 @@ setInterval(() => {
   const { id, args } = route(), v = VIEWS.find(x => x.id === id);
   if (!live || !v.live || document.hidden || document.querySelector('.modal,.menu,.palette') || (id === 'builds' && args.length)) return;
   const a = document.activeElement; if (a && $('#view').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
+  if ($('#view [data-keep]')) return;  // a view is showing a result it must keep (e.g. a Gemini answer)
   refresh(true);
 }, 10000);
 setInterval(() => { if (!document.hidden) refreshEngine() }, 30000);
