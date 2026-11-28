@@ -1,0 +1,12 @@
+# build output
+Colima Control.app/
+*.dmg
+# python
+__pycache__/
+*.pyc
+.venv/
+# macOS
+.DS_Store
+# never commit local state or keys
+*.key
+state/
