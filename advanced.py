@@ -8,6 +8,7 @@ from workflows import Workflows
 from disk import Disk
 from storage import Storage
 from kube import Kube
+from floci import Floci
 
 ANSI=re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")  # colour codes from CLIs such as k3d
 
@@ -26,6 +27,7 @@ class Advanced:
         self.disk=Disk(self)
         self.storage=Storage(self)
         self.kube=Kube(self)
+        self.floci=Floci(self)
     def load(self,name,default):
         try:return json.loads((self.root/name).read_text())
         except FileNotFoundError:return default
@@ -177,6 +179,7 @@ class Advanced:
         if a.startswith("disk-"):return self.disk.action(d)
         if a.startswith("storage-"):return self.storage.action(d)
         if a.startswith("kube-"):return self.kube.action(d)
+        if a.startswith("cloud-"):return self.floci.action(d)
         if a=="memory-status":
             host={}
             if platform.system()=="Darwin":

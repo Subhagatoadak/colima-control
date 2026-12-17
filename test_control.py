@@ -582,6 +582,46 @@ class KubeTests(unittest.TestCase):
             st=self.k.status();self.assertIsNone(st["k3d"])
             with self.assertRaises(ValueError) as e:self.k.create({"name":"dev"})
         self.assertIn("brew install k3d",str(e.exception))
+class FlociTests(unittest.TestCase):
+    """Practice clouds: private ports, Colima's Docker, keep-data and recreate rules."""
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.a=Advanced(control,Path(self.tmp.name)/"state");self.f=self.a.floci
+        patch.object(self.f,"cli",return_value="/opt/homebrew/bin/floci").start();self.addCleanup(patch.stopall)
+    def tearDown(self):self.tmp.cleanup()
+    @staticmethod
+    def info(running=True,host="127.0.0.1",persist=False,vol="floci-aws-data"):
+        return {"State":{"Running":running},"HostConfig":{"PortBindings":{"4566/tcp":[{"HostIp":host,"HostPort":"4566"}]}},
+                "Config":{"Env":["FLOCI_STORAGE_MODE=persistent"] if persist else []},"Mounts":[{"Type":"volume","Name":vol,"Destination":"/app/data"}]}
+    def steps(self,j):return [s["args"] for s in j.call_args.args[0]]
+    def test_new_container_is_private_and_uses_colima(self):
+        with patch.object(self.f,"inspect",return_value=None),patch.object(self.a.c,"run",return_value={"ok":False}),patch.object(self.a,"job",return_value={"ok":True}) as j:
+            self.f.start("aws")
+        st=self.steps(j);self.assertEqual(st[0][-2:],["pull","floci/floci:latest"])
+        run=st[1];self.assertIn("127.0.0.1:4566:4566",run);self.assertIn("floci-aws-data:/app/data",run);self.assertNotIn("FLOCI_STORAGE_MODE=persistent",run)
+        self.assertEqual(st[2][1:3],["aws","wait"])
+        env=j.call_args.args[0][0]["env"];self.assertNotIn("DOCKER_HOST",env);self.assertEqual(env["DOCKER_CONTEXT"],control.CONTEXT)  # floci would mount a Mac socket path
+    def test_open_container_is_recreated_keeping_its_volume(self):
+        with patch.object(self.f,"inspect",return_value=self.info(host="",vol="abc123")),patch.object(self.a,"job",return_value={"ok":True}) as j:
+            self.f.start("aws")
+        st=self.steps(j);self.assertEqual(st[0][-3:],["rm","-f","floci"]);self.assertIn("abc123:/app/data",st[1]);self.assertIn("127.0.0.1:4566:4566",st[1])
+    def test_running_private_container_is_left_alone(self):
+        with patch.object(self.f,"inspect",return_value=self.info()),patch.object(self.a,"job") as j:
+            r=self.f.start("aws")
+        j.assert_not_called();self.assertIn("already running",r["output"])
+    def test_keep_data_adds_persistent_mode_and_recreates(self):
+        with patch.object(self.f,"inspect",return_value=self.info()),patch.object(self.a,"job",return_value={"ok":True}) as j:
+            self.f.set_persist("aws",True)
+        st=self.steps(j);self.assertEqual(st[0][-3:],["rm","-f","floci"]);self.assertIn("FLOCI_STORAGE_MODE=persistent",st[1])
+        self.assertTrue(self.a.floci.wants_persist("aws"));self.assertTrue(Advanced(control,Path(self.tmp.name)/"state").floci.wants_persist("aws"))  # saved
+    def test_stopped_private_container_just_starts(self):
+        with patch.object(self.f,"inspect",return_value=self.info(running=False)),patch.object(self.a,"job",return_value={"ok":True}) as j:
+            self.f.start("gcp")
+        self.assertEqual(self.steps(j)[0][-2:],["start","floci-gcp"])
+    def test_validation_and_reset(self):
+        for bad in ("oci","aws;rm",None,"../x"):
+            with self.assertRaises(ValueError):self.f.start(bad)
+        with patch.object(self.f,"run",return_value={"ok":True,"output":"reset","error":""}) as r:self.f.reset("az")
+        self.assertEqual(r.call_args.args[0][1:],["az","reset","--yes"])
 def Storage_reload(adv):
     from storage import Storage
     return Storage(adv)

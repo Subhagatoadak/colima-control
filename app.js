@@ -20,6 +20,7 @@ function h(tag, props, ...kids) {
   return e;
 }
 const I = {
+  cloud: '<path d="M7 18.5h10.5a4 4 0 0 0 .7-7.94A6 6 0 0 0 6.6 9.1 4.7 4.7 0 0 0 7 18.5z"/>',
   k8s: '<path d="M12 2.5l8.5 4.2v9.6L12 21.5l-8.5-5.2V6.7z"/><circle cx="12" cy="12" r="2.6"/><path d="M12 5.5v3.9M12 14.6v3.9M6.2 8.6l3.6 2.1M14.2 13.3l3.6 2.1M6.2 15.4l3.6-2.1M14.2 10.7l3.6-2.1"/>',
   home: '<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   box: '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
@@ -1105,6 +1106,79 @@ async function remoteSettings(root) {
   if (ts.devices.length) root.append(card('Your devices', ts.devices.map(d => h('div', { class: 'attn' }, h('div', { class: 'ic ' + (d.online ? 'good' : 'info') }, ic('phone')), h('div', { class: 'tx' }, h('b', {}, d.name), h('small', {}, (d.os || '') + (d.online ? ' · online' : ' · offline')))))));
 }
 
+/* ───────── Practice: floci cloud emulators (AWS, Azure, GCP) ───────── */
+const CLOUD_LOOK = { aws: ['#ff9900', '#fff4e0', '530 MB'], az: ['#0078d4', '#e5f1fb', '220 MB'], gcp: ['#34a853', '#e6f6ee', '320 MB'] };
+const copyText = (t, what = 'Copied') => navigator.clipboard.writeText(t).then(() => toast(what, 'ok'), () => toast('Copy not allowed here', 'bad'));
+function cloudDrawer(c, tab) {
+  openDrawer({
+    title: c.label + ' emulator', sub: `${c.endpoint} · container ${c.container}`, tab,
+    badge: pill(!c.running ? 'Stopped' : c.ready ? 'Running' : 'Starting…', !c.running ? 'off' : c.ready ? 'good' : 'warn'),
+    tabs: [
+      { id: 'connect', label: 'Connect', render: async body => {
+        const r = await call('cloud-env', { cloud: c.id }); const env = r.ok ? r.output : c.env.map(e => 'export ' + e).join('\n');
+        body.append(h('p', { style: 'margin-bottom:10px' }, 'Run this in Terminal (or put it in your test setup). Your tools and SDKs then talk to the emulator instead of the real cloud. The keys are fake; nothing reaches a real account.'),
+          h('div', { class: 'cmd-line' }, h('code', {}, `eval "$(floci ${c.id} env)"`), B('', () => copyText(`eval "$(floci ${c.id} env)"`, 'Command copied'), { cls: 'sm ghost icon', icon: 'copy', title: 'Copy' })),
+          h('h3', { style: 'margin:16px 0 8px' }, 'What that sets'), h('pre', {}, env),
+          h('h3', { style: 'margin:16px 0 8px' }, 'Try it'), commandList(c.try.filter(x => !x.startsWith('eval')).map(x => ({ c: x })), h, x => B('', () => copyText(x, 'Command copied'), { cls: 'sm ghost icon', icon: 'copy', title: 'Copy' })));
+      } },
+      { id: 'services', label: `Services${c.services.length ? ' (' + c.services.length + ')' : ''}`, render: body => {
+        if (!c.running) return body.append(empty('cloud', 'Emulator is stopped', 'Start it to see which services are available.'));
+        body.append(h('p', { style: 'margin-bottom:12px' }, `These ${c.label} services answer at ${c.endpoint}. Use them with the normal ${c.id === 'aws' ? 'aws CLI and AWS SDKs' : c.id === 'az' ? 'Azure SDKs and az CLI' : 'Google Cloud client libraries'}.`),
+          h('div', { class: 'chips' }, c.services.map(s => h('span', { class: 'pill plain' }, s))));
+      } },
+      { id: 'logs', label: 'Logs', render: async body => {
+        const pre = h('pre', { class: 'tall' }, 'Loading…'); body.append(pre);
+        const r = await call('cloud-logs', { cloud: c.id }); pre.textContent = r.ok ? (r.output || '(no output yet)') : (r.error || 'No logs');
+      } },
+    ] });
+}
+async function viewClouds(root, args = []) {
+  root.append(pageHead('Cloud emulators', 'Practice with AWS, Azure and Google Cloud on this Mac. Each is one small container (floci) inside your Docker VM. Nothing touches a real cloud account and nothing costs money.'));
+  const [st, vm] = await Promise.all([call('cloud-status'), call('vm-info')]);
+  if (!st.ok) return root.append(errorBox(st));
+  const clouds = st.clouds || [], running = clouds.filter(c => c.running);
+  root.append(h('div', { class: 'toolbar' }, h('span', { class: 'muted' }, st.cli ? `floci CLI ${st.cli}` : 'floci CLI not installed'), h('span', { class: 'grow' }),
+    running.length < 3 ? B('Start all', b => { clouds.filter(c => !c.running).forEach(c => run('cloud-start', { cloud: c.id }, { label: 'Start ' + c.label, success: c.label + ' emulator started' })) }, { cls: 'sm', icon: 'play' }) : null,
+    running.length ? B('Stop all', () => running.forEach(c => run('cloud-stop', { cloud: c.id }, { label: 'Stop ' + c.label, success: c.label + ' emulator stopped' })), { cls: 'sm', icon: 'stop' }) : null));
+  if (!st.cli) root.append(card(null, h('div', { class: 'attn' }, h('div', { class: 'ic info' }, ic('info')), h('div', { class: 'tx' }, h('b', {}, 'Optional: install the floci command'), h('small', {}, 'Start and stop work without it. Install it for "Reset" and for eval "$(floci aws env)" in Terminal: brew install floci-io/floci/floci')))));
+  const grid = h('div', { class: 'grid3' });
+  clouds.forEach(c => {
+    const [col, soft, size] = CLOUD_LOOK[c.id];
+    const state = !c.exists ? ['Not started yet', 'off'] : !c.running ? ['Stopped', 'off'] : c.ready ? ['Running', 'good'] : ['Starting…', 'warn'];
+    const start = b => run('cloud-start', { cloud: c.id }, { button: b, label: 'Start ' + c.label, success: c.label + ' emulator is running' });
+    grid.append(card(null, [
+      h('div', { style: 'display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap' },
+        h('div', { class: 'cloud-logo', style: `background:${soft};color:${col}` }, ic('cloud')), h('h2', { style: 'cursor:pointer', onclick: () => c.exists && cloudDrawer(c) }, c.label), pill(...state),
+        c.exists && !c.private ? pill('Open to your network', 'warn') : null),
+      h('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px' },
+        h('div', { class: 'kv' }, h('span', {}, 'Endpoint'), h('b', { class: 'mono', style: 'font-size:12.5px;white-space:nowrap' }, ':' + c.port)),
+        h('div', { class: 'kv' }, h('span', {}, 'Memory'), h('b', {}, c.memory || '—')),
+        h('div', { class: 'kv' }, h('span', {}, 'Services'), h('b', {}, c.running && c.services.length ? String(c.services.length) : '—'))),
+      h('label', { class: 'check', style: 'margin:0 0 12px;padding:0' }, sw(c.persist, v => run('cloud-persist', { cloud: c.id, on: v }, { label: (v ? 'Keep ' : 'Stop keeping ') + c.label + ' data', success: v ? `${c.label} data is now kept between restarts` : `Every ${c.label} start is now a clean cloud` })),
+        h('div', {}, 'Keep data between restarts', h('small', {}, c.persist ? `Saved in the ${c.volume} volume.` : 'Off: every start is a clean, empty cloud.'))),
+      !c.image_present ? h('p', { class: 'hint', style: 'margin:-4px 0 10px' }, `First start downloads the image (about ${size}).`) : null,
+      c.exists && !c.private ? h('p', { class: 'hint', style: 'margin:-4px 0 10px;color:var(--warn,#b26a00)' }, 'Started by "floci start", so it listens on every network interface. Start it here to make it private to this Mac (your data is kept).') : null,
+      h('div', { class: 'actions' },
+        c.running && c.private ? B('Stop', b => run('cloud-stop', { cloud: c.id }, { button: b, label: 'Stop ' + c.label, success: c.label + ' emulator stopped' }), { cls: 'sm', icon: 'stop' })
+          : B(c.exists && !c.private ? 'Make private' : 'Start', start, { cls: 'primary sm', icon: 'play' }),
+        B('Connect', () => cloudDrawer(c, 'connect'), { cls: 'sm ghost', icon: 'logs' }),
+        c.exists ? moreBtn([
+          { label: 'Copy env command', icon: 'copy', fn: () => copyText(`eval "$(floci ${c.id} env)"`, 'Command copied') },
+          { label: 'Services', icon: 'layers', fn: () => cloudDrawer(c, 'services') }, { label: 'Logs', icon: 'logs', fn: () => cloudDrawer(c, 'logs') }, '-',
+          { label: 'Reset: delete every resource…', icon: 'restart', danger: true, fn: () => run('cloud-reset', { cloud: c.id }, { label: 'Reset ' + c.label, success: c.label + ' emulator is empty again', confirm: { title: `Reset the ${c.label} emulator?`, body: 'Every bucket, queue, table and other resource in it is deleted. The emulator keeps running.', ok: 'Reset', danger: true } }) },
+          { label: 'Remove emulator and its data…', icon: 'trash', danger: true, fn: () => run('cloud-remove', { cloud: c.id }, { label: 'Remove ' + c.label, success: c.label + ' emulator removed', confirm: { title: `Remove the ${c.label} emulator?`, body: `Deletes its container and its data volume (${c.volume}). The image stays, so starting again is quick.`, ok: 'Remove', danger: true } }) }]) : null)]));
+  });
+  root.append(grid);
+  const gib = vm.vm && vm.vm.memory_gib;
+  root.append(card('How to use them', h('div', { class: 'guide' },
+    h('section', {}, h('h3', {}, '1. Start a cloud'), h('p', {}, 'Press Start. The emulator answers on localhost only, so other computers cannot reach it. By default each start is a clean, empty cloud. Turn on "Keep data between restarts" to keep buckets, tables and queues in a Docker volume (on your external drive, with the rest of Docker).')),
+    h('section', {}, h('h3', {}, '2. Point your tools at it'), h('p', {}, 'Open Connect and copy the eval command into Terminal, or set the same variables in your tests. The aws CLI, AWS SDKs, Google Cloud client libraries and Azure SDKs then use the emulator.')),
+    h('section', {}, h('h3', {}, '3. Start clean whenever you like'), h('p', {}, 'Reset deletes every resource but keeps the emulator running. With Keep data on, back up the data volume on the Volumes page to save a known state.')),
+    h('section', {}, h('h3', {}, 'Memory'), h('p', {}, `Idle, each emulator uses only about 15–60 MB. Services that start their own containers (Lambda, databases, Kubernetes) need much more.${gib ? ` Docker currently has ${gib} GiB.` : ''}`)))));
+  const deep = args[0] && clouds.find(c => c.id === args[0]);
+  if (deep && deep.exists && !drawer) setTimeout(() => cloudDrawer(deep, args[1] || 'connect'), 0);
+}
+
 /* ───────── router, nav, live, palette ───────── */
 const VIEWS = [
   { id: 'home', label: 'Home', icon: 'home', render: viewHome, live: true },
@@ -1116,6 +1190,8 @@ const VIEWS = [
   { id: 'kubernetes', label: 'Kubernetes', icon: 'k8s', render: viewKube, live: true },
   { id: 'memory', label: 'Memory', icon: 'chip', render: viewMemory, live: true },
   { id: 'disk', label: 'Disk', icon: 'disk', render: viewDisk },
+  { heading: 'Practice' },
+  { id: 'clouds', label: 'Cloud emulators', icon: 'cloud', render: viewClouds, live: true },
   'sep',
   { id: 'learn', label: 'How it works', icon: 'info', render: viewLearn },
   { id: 'activity', label: 'Activity', icon: 'bell', render: viewActivity, live: true },
@@ -1134,7 +1210,7 @@ async function refresh(silent) {
   try { await v.render(root, args) } catch (e) { root.append(errorBox(e)) }
   if (!silent) progress(false);
   if (n !== seq) return;
-  const topic = { home: 'overview', containers: 'run', images: 'run', volumes: 'backups', builds: 'builds', projects: 'projects', kubernetes: 'kubernetes', memory: 'memory', disk: 'disk', activity: 'events' }[id] || (id === 'settings' && { storage: 'storage', remote: 'remote', ai: 'ai', general: 'start' }[args[0] || 'general']);
+  const topic = { home: 'overview', containers: 'run', images: 'run', volumes: 'backups', builds: 'builds', projects: 'projects', kubernetes: 'kubernetes', clouds: 'clouds', memory: 'memory', disk: 'disk', activity: 'events' }[id] || (id === 'settings' && { storage: 'storage', remote: 'remote', ai: 'ai', general: 'start' }[args[0] || 'general']);
   const headActs = topic && root.querySelector('.page-head');
   if (headActs) { let a = headActs.querySelector('.actions'); if (!a) { a = h('div', { class: 'actions' }); headActs.append(a) } a.prepend(B('How it works', () => go('learn/' + topic), { cls: 'ghost', icon: 'info' })) }
   $('#view').replaceWith(root);
@@ -1156,11 +1232,11 @@ function openPalette() {
   if (document.querySelector('.palette')) return;
   const scrim = h('div', { class: 'scrim palette-scrim' }), input = h('input', { placeholder: 'Search pages, containers, workflows, or type a command…', 'aria-label': 'Command' }), list = h('div', { class: 'list' }), box = h('div', { class: 'palette' }, input, list);
   const cmds = [
-    ...VIEWS.filter(v => v !== 'sep').map(v => ({ g: 'Go to', label: v.label, icon: v.icon, fn: () => go(v.id) })),
+    ...VIEWS.filter(v => v.id).map(v => ({ g: 'Go to', label: v.label, icon: v.icon, fn: () => go(v.id) })),
     { g: 'Actions', label: engine.ok ? 'Stop Docker' : 'Start Docker', icon: engine.ok ? 'stop' : 'play', fn: () => engine.ok ? run('vm-stop', {}, { label: 'Stop Docker', confirm: { title: 'Stop Docker?', body: 'All running containers stop.', ok: 'Stop', danger: true } }) : run('vm-start-current', {}, { label: 'Start Docker' }) },
     { g: 'Actions', label: 'Restart Docker', icon: 'restart', fn: () => run('vm-restart', {}, { label: 'Restart Docker', confirm: { title: 'Restart Docker?', ok: 'Restart' } }) },
     { g: 'Actions', label: 'Free VM memory', icon: 'bolt', fn: () => freeMemory() }, { g: 'Actions', label: 'Clean up…', icon: 'eraser', fn: () => cleanupModal() }, { g: 'Actions', label: 'Return disk space to macOS', icon: 'disk', fn: () => returnSpace() },
-    { g: 'Actions', label: 'Run a container…', icon: 'play', fn: () => runContainerModal() }, { g: 'Actions', label: 'Pull an image…', icon: 'download', fn: pullModal }, { g: 'Actions', label: 'New volume…', icon: 'db', fn: () => newVolumeModal() }, { g: 'Actions', label: 'New Kubernetes cluster…', icon: 'k8s', fn: () => newClusterModal() }, { g: 'Actions', label: 'Storage & external drives', icon: 'disk', fn: () => go('settings/storage') },
+    { g: 'Actions', label: 'Run a container…', icon: 'play', fn: () => runContainerModal() }, ...['aws', 'az', 'gcp'].map(id => ({ g: 'Practice', label: `Start the ${{ aws: 'AWS', az: 'Azure', gcp: 'GCP' }[id]} emulator`, icon: 'cloud', fn: () => run('cloud-start', { cloud: id }, { label: 'Start ' + id }) })), { g: 'Actions', label: 'Pull an image…', icon: 'download', fn: pullModal }, { g: 'Actions', label: 'New volume…', icon: 'db', fn: () => newVolumeModal() }, { g: 'Actions', label: 'New Kubernetes cluster…', icon: 'k8s', fn: () => newClusterModal() }, { g: 'Actions', label: 'Storage & external drives', icon: 'disk', fn: () => go('settings/storage') },
     { g: 'Actions', label: 'New build workflow', icon: 'plus', fn: () => go('builds/new') }, { g: 'Actions', label: 'Ask Gemini about memory', icon: 'sparkles', fn: () => go('memory/ai') },
     { g: 'Actions', label: 'Show command output', icon: 'logs', fn: openOutput },
     ...TOPICS.map(t => ({ g: 'How it works', label: t.title, icon: t.icon, fn: () => go('learn/' + t.id) })), { g: 'How it works', label: 'Command reference (all commands)', icon: 'logs', fn: () => go('learn/commands') }, { g: 'Actions', label: live ? 'Turn live refresh off' : 'Turn live refresh on', icon: 'restart', fn: () => setLive(!live) },
@@ -1191,7 +1267,7 @@ document.addEventListener('keydown', e => {
 /* nav + init */
 function buildNav() {
   const nav = $('#nav');
-  VIEWS.forEach(v => { if (v === 'sep') return nav.append(h('div', { class: 'sep' })); const a = h('a', { class: 'nav-item', href: '#/' + v.id, title: v.label }, ic(v.icon), h('span', {}, v.label)); a.dataset.id = v.id; nav.append(a) });
+  VIEWS.forEach(v => { if (v === 'sep') return nav.append(h('div', { class: 'sep' })); if (v.heading) return nav.append(h('div', { class: 'nav-head' }, v.heading)); const a = h('a', { class: 'nav-item', href: '#/' + v.id, title: v.label }, ic(v.icon), h('span', {}, v.label)); a.dataset.id = v.id; nav.append(a) });
 }
 // Kept for the native macOS menu bar (main.swift calls act()).
 window.act = (action, params = {}, warning = '') => run(action, params, { label: action, confirm: warning ? { title: 'Are you sure?', body: warning, ok: 'Continue', danger: true } : null });

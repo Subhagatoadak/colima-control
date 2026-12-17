@@ -31,6 +31,7 @@ Docker Desktop is heavy. Colima is light but has no interface. Colima Control is
 | 🧩 **Compose projects** | Deploy, scale, a validated Compose editor with rollback, an `.env` editor and CPU autoscaling |
 | 🧠 **Memory** | Free memory now, a swap safety net, an opt-in guard that runs every 30 s, daily maintenance, and per-container limits |
 | 💽 **Disk** | Shows what fills the disk, cleans by category, and **returns space to macOS** with `fstrim`. Volumes are never deleted by any cleanup |
+| ☁️ **Practice clouds** | **AWS, Azure and GCP emulators** (floci) under *Practice → Cloud emulators*: start/stop, private to this Mac, clean or kept state, reset, env commands, logs |
 | ☸️ **Kubernetes** | Several **k3d clusters side by side** in the one Docker VM: create, start/stop, workloads, nodes, apply YAML with a server-side dry run, logs, scaling, image import and a shared local registry |
 | 🔌 **External drives** | Run **all of Docker from an APFS drive**, with protection against ejects and unplugging |
 | ✨ **Gemini troubleshooting** | Optional. You see exactly what is sent, and every recommendation needs your click |
@@ -99,6 +100,20 @@ Install the tools once with `brew install k3d kubectl`, then go to **Kubernetes 
 - **Memory:** clusters share the VM's memory. Give Docker 4 GiB for two or more clusters and add swap. Stopped clusters use no memory.
 - **Deep links:** `#/kubernetes/<cluster>/workloads|nodes|apply|connect`.
 
+### Practice clouds (AWS, Azure, GCP)
+Go to **Practice → Cloud emulators** and press **Start** on a card. Each cloud is one [floci](https://floci.io) container in the Docker VM; the first start downloads its image (AWS ≈ 530 MB, Azure ≈ 220 MB, GCP ≈ 320 MB). Idle, they use roughly 15–60 MB of memory each.
+
+| Cloud | Container | Endpoint | Point your tools at it |
+|---|---|---|---|
+| AWS | `floci` | `localhost:4566` | `eval "$(floci aws env)"` then `aws s3 ls` |
+| Azure | `floci-az` | `localhost:4577` | `eval "$(floci az env)"` (run `floci az setup` once for the az CLI) |
+| GCP | `floci-gcp` | `localhost:4588` | `eval "$(floci gcp env)"` for Google client libraries |
+
+- **Private:** the app starts the containers with `-p 127.0.0.1:<port>`; `floci start` alone publishes the port on every network interface. An emulator started from Terminal is flagged *Open to your network*, and **Start** recreates it privately, keeping its data.
+- **Clean or kept state:** by default every start is an empty cloud. **Keep data between restarts** adds `FLOCI_STORAGE_MODE=persistent` and stores state in the `floci-<cloud>-data` volume.
+- **Reset** deletes every resource but keeps the emulator running (needs the floci CLI: `brew install floci-io/floci/floci`). **Remove** deletes the container and its data volume.
+- **Deep links:** `#/clouds/aws|az|gcp/connect|services|logs`.
+
 ### External drives
 
 ```mermaid
@@ -147,6 +162,7 @@ flowchart LR
 | `advanced.py` | Job runner (multi-step, optional steps), projects, backups |
 | `memguard.py` | Memory probe, reclaim, swap, guard and maintenance |
 | `disk.py` | Disk usage, log cleanup, `fstrim` |
+| `floci.py` | Practice clouds: floci AWS/Azure/GCP emulators, private start, keep-data, reset, env, logs |
 | `kube.py` | k3d clusters: create/start/stop/delete, workloads, nodes, apply, logs, scale, image import, registry |
 | `storage.py` | Drives, external volumes, moving the engine disk, unplug watcher, resume |
 | `diskmove.py` | Sparse-aware, checksummed copy of the disk folder |

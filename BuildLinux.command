@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 OUT="${1:-colima-control-linux.tar.gz}"
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 D="$STAGE/colima-control"; mkdir -p "$D"
-cp control.py advanced.py memguard.py ai.py remote.py events.py workflows.py disk.py storage.py diskmove.py diskguard.py kube.py \
+cp control.py advanced.py memguard.py ai.py remote.py events.py workflows.py disk.py storage.py diskmove.py diskguard.py kube.py floci.py \
    app.js learn.js app.css index.html favicon.svg apple-touch-icon.png README.md "$D/"
 cat > "$D/colima-control" <<'SH'
 #!/bin/sh

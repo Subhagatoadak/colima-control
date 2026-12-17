@@ -160,6 +160,23 @@ const TOPICS = [
       { t: 'kubectl reaches the API on 127.0.0.1 only.', n: ['kc', 'api', 'vm'], e: ['kc>api', 'api>vm'] },
       { t: 'Images come from the shared registry or a direct import.', n: ['reg', 'c1', 'c2'], e: ['reg>c1', 'reg>c2'] },
     ] },
+  { id: 'clouds', icon: 'cloud', title: 'Cloud emulators', summary: 'Practice AWS, Azure and GCP on this Mac with floci. No real account, no bill.',
+    nodes: [
+      N('you', 100, 110, 'user', 'phone', 'You', 'Practice → Start', 'Press Start on the AWS, Azure or GCP card.', 'clouds'),
+      N('app', 330, 110, 'app', 'shield', 'Colima Control', 'docker run, private', 'Runs the floci container itself so it can publish the port on 127.0.0.1 only (floci start would open it to your whole network).', 'clouds'),
+      N('vm', 560, 110, 'vm', 'chip', 'Docker VM', 'one container per cloud', 'Each emulator is one container (floci, floci-az, floci-gcp) in the same Colima VM as everything else.', 'clouds'),
+      N('emu', 790, 110, 'vm', 'cloud', 'Emulator', ':4566 · :4577 · :4588', 'Answers the real cloud APIs: S3, SQS, DynamoDB, Lambda… for AWS; Blob, Cosmos, Service Bus… for Azure; Storage, Pub/Sub, Firestore… for GCP.', 'clouds'),
+      N('tools', 330, 300, 'mac', 'logs', 'Your tools & tests', 'aws CLI, SDKs, gcloud libs', 'eval "$(floci aws env)" points them at localhost with fake keys, so nothing ever reaches a real cloud account.', 'clouds'),
+      N('api', 560, 300, 'warn', 'shield', 'localhost only', '127.0.0.1', 'The endpoints listen only on this Mac. If an emulator was started from Terminal (open on every interface), the app warns you and Start makes it private.', 'clouds'),
+      N('data', 790, 300, 'data', 'db', 'Data volume', 'optional "keep data"', 'Off: every start is a clean cloud. On: state is saved in the floci-<cloud>-data volume (on your external drive) and survives restarts.', 'volumes'),
+    ],
+    edges: [E('you', 'app', 'Start'), E('app', 'vm', 'docker run'), E('vm', 'emu', ''), E('tools', 'api', 'HTTP'), E('api', 'emu', ''), E('emu', 'data', 'keep data')],
+    steps: [
+      { t: 'You press Start; the app runs the emulator container.', n: ['you', 'app', 'vm'], e: ['you>app', 'app>vm'] },
+      { t: 'The emulator comes up inside the Docker VM in a second or two.', n: ['vm', 'emu'], e: ['vm>emu'] },
+      { t: 'Your tools use it through localhost with fake keys.', n: ['tools', 'api', 'emu'], e: ['tools>api', 'api>emu'] },
+      { t: 'With "keep data" on, state is saved in a volume.', n: ['emu', 'data'], e: ['emu>data'] },
+    ] },
   { id: 'storage', icon: 'folder', title: 'External drives', summary: "Run all of Docker from an APFS drive, protected against unplugging.",
     nodes: [
       N('mac', 110, 100, 'mac', 'chip', 'Your Mac', 'Linux system + saved state', 'The small Linux system (about 1.5 GB) and Colima Control\'s records of what was running stay on the Mac, so they survive the drive being unplugged.', 'settings/storage'),
@@ -446,6 +463,13 @@ const GUIDE = {
     { h: 'Why the advice is safe to apply', li: ['Gemini can only choose from a fixed list of actions (free memory, set swap, set a limit, stop a container, clean up, change VM memory, change Compose).', 'Every recommendation is checked: container names must exist, sizes must be in safe ranges, cleanup can never include volumes. Anything else is dropped.', 'Nothing runs until you click Apply and confirm.'] },
     { h: 'Setup', li: ['Get a key at aistudio.google.com, then paste it in Settings → AI assistant. It is stored only on this Mac (readable by your account only) and never shown again.', 'The model is gemini-3.8-flash. Container diagnostics (Containers → Diagnose) can use Gemini too, or a local Ollama model.'] },
   ],
+  clouds: [
+    { h: 'What it is for', p: ['Learn and test cloud code without a cloud account: create S3 buckets, queues, tables, Pub/Sub topics or Blob containers locally, run your tests against them, and throw everything away. It is free, works offline and can never touch production.'] },
+    { h: 'How it works', li: ['floci is a set of open-source emulators: floci (AWS, port 4566), floci-az (Azure, 4577) and floci-gcp (GCP, 4588).', 'Each runs as one container in the Colima VM; idle they use about 15–60 MB of memory each.', 'Colima Control starts them with docker run so their port is bound to 127.0.0.1 only.', 'They also get the VM\'s Docker socket, because some services (Lambda, databases, Kubernetes) start extra containers.'] },
+    { h: 'Using it from Terminal', li: ['eval "$(floci aws env)" sets AWS_ENDPOINT_URL and test keys; then aws s3 ls just works.', 'eval "$(floci gcp env)" sets STORAGE_EMULATOR_HOST, PUBSUB_EMULATOR_HOST and friends for Google client libraries.', 'eval "$(floci az env)" sets an Azure Storage connection string; run floci az setup once to let the az CLI use it.'] },
+    { h: 'Clean or kept state', li: ['Default: every start is a clean, empty cloud, ideal for tests.', 'Keep data between restarts: the app adds FLOCI_STORAGE_MODE=persistent and saves state in the floci-<cloud>-data volume.', 'Reset deletes every resource but keeps the emulator running. Remove deletes the container and its data volume.'] },
+    { h: 'Good to know', li: ['Install the floci command (brew install floci-io/floci/floci) for Reset and the env commands. Start and stop work without it.', 'If you run floci start yourself, the port is open to your network; the card shows a warning and Start makes it private, keeping its data.', 'Snapshots are not supported by the current floci servers yet.'] },
+  ],
   remote: [
     { h: 'What it is for', p: ['Control Docker on this Mac from your iPad (or another device): start and stop containers, watch builds, free memory, all from Safari. Containers still run on the Mac; the iPad is a remote control.'] },
     { h: 'Why Tailscale', p: ['Tailscale builds an encrypted private network between your own devices, wherever they are. The dashboard listens only on the Mac\'s Tailscale address (port 8484), so nobody on your Wi-Fi or the internet can reach it.'] },
@@ -538,6 +562,16 @@ const COMMANDS = {
     { c: 'kubectl --context k3d-<name> logs <pod> -n <ns> --all-containers --tail 400 --timestamps', d: 'The last 400 log lines of every container in a pod.' },
     { c: 'kubectl --context k3d-<name> delete pod <pod> -n <ns>', d: 'Deletes a pod; its deployment immediately creates a replacement.', w: 1 },
   ],
+  clouds: [
+    { c: 'docker run -d --name floci -p 127.0.0.1:4566:4566 -v /var/run/docker.sock:/var/run/docker.sock -v floci-aws-data:/app/data floci/floci:latest', d: 'Start the AWS emulator, private to this Mac. Azure and GCP are the same with floci-az / floci/floci-az:latest on 4577 and floci-gcp / floci/floci-gcp:latest on 4588. The Docker socket is the VM\'s, used for services that need their own containers.', w: 1 },
+    { c: '-e FLOCI_STORAGE_MODE=persistent', d: 'Added to docker run when "Keep data between restarts" is on, so state is written to /app/data (the volume) instead of memory.' },
+    { c: 'curl http://127.0.0.1:4566/_floci/health', d: 'Health check the app polls: status UP plus the list of running services.' },
+    { c: 'eval "$(floci aws env)"\neval "$(floci az env)"\neval "$(floci gcp env)"', d: 'Point the current Terminal at an emulator: endpoint variables and fake credentials.' },
+    { c: 'floci aws reset --yes', d: 'Delete every resource in the running emulator (also az, gcp) and keep it running.', w: 1 },
+    { c: 'docker stop -t 10 floci', d: 'Stop an emulator. Without "keep data" its state is gone; with it, the volume keeps everything.', w: 1 },
+    { c: 'docker rm -f floci\ndocker volume rm floci-aws-data', d: '"Remove emulator and its data". The image stays, so the next start is quick.', w: 1 },
+    { c: 'docker logs --tail 300 --timestamps floci', d: 'The emulator\'s own log, shown in the Logs tab.' },
+  ],
   storage: [
     { c: 'diskutil info -plist /Volumes/<drive>', d: 'Reads the drive\'s format (APFS, HFS+ or ExFAT), free space and UUID. Docker\'s disk is only allowed on APFS or Mac OS Extended.' },
     { c: 'colima stop\ndiskmove.py out ~/.colima/_lima/_disks/colima /Volumes/<drive>/Colima/engine/colima\ncolima start', d: '"Move Docker to drive": stops the VM, copies the disk image sparsely (only real data, not empty space), verifies it with SHA-256, replaces the original with a link to the copy, then starts again.', w: 1 },
@@ -578,5 +612,5 @@ const COMMANDS = {
 function commandList(list, el, copy) {
   return el('div', { class: 'cmds' }, list.map(x => el('div', { class: 'cmd' + (x.w ? ' w' : '') },
     el('div', { class: 'cmd-line' }, el('code', {}, x.c), copy ? copy(x.c) : null),
-    el('p', {}, x.w ? el('span', { class: 'cmd-tag' }, 'changes things') : null, x.d))));
+    x.d || x.w ? el('p', {}, x.w ? el('span', { class: 'cmd-tag' }, 'changes things') : null, x.d) : null)));
 }

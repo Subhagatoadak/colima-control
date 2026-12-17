@@ -335,3 +335,9 @@ svg.flow{width:100%;min-width:640px;height:auto;display:block;font-family:inheri
 .cmd-tag{display:inline-block;font-size:11px;font-weight:600;color:#9a5b00;background:#fff4e0;border-radius:99px;padding:1px 8px;margin-right:7px}
 .cmd-group{margin-bottom:18px}.cmd-group h3{display:flex;align-items:center;gap:8px;font-size:14px;margin:4px 0 10px}.cmd-group h3 svg{width:16px;height:16px;color:var(--text-3)}
 .learn-topic.cmd-link{margin-top:8px;border-top:1px solid var(--border);border-radius:0 0 8px 8px;padding-top:12px}
+/* practice clouds */
+.nav-head{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);padding:14px 12px 4px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:16px}
+.cloud-logo{width:32px;height:32px;border-radius:9px;display:grid;place-items:center}.cloud-logo svg{width:18px;height:18px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+@media (max-width:900px){.nav-head{display:none}}
