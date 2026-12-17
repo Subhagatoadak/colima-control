@@ -31,6 +31,7 @@ Docker Desktop is heavy. Colima is light but has no interface. Colima Control is
 | 🧩 **Compose projects** | Deploy, scale, a validated Compose editor with rollback, an `.env` editor and CPU autoscaling |
 | 🧠 **Memory** | Free memory now, a swap safety net, an opt-in guard that runs every 30 s, daily maintenance, and per-container limits |
 | 💽 **Disk** | Shows what fills the disk, cleans by category, and **returns space to macOS** with `fstrim`. Volumes are never deleted by any cleanup |
+| ☸️ **Kubernetes** | Several **k3d clusters side by side** in the one Docker VM: create, start/stop, workloads, nodes, apply YAML with a server-side dry run, logs, scaling, image import and a shared local registry |
 | 🔌 **External drives** | Run **all of Docker from an APFS drive**, with protection against ejects and unplugging |
 | ✨ **Gemini troubleshooting** | Optional. You see exactly what is sent, and every recommendation needs your click |
 | 📱 **iPad & remote** | Over Tailscale only: same-user devices, a pairing cookie, and the Mac's Tailscale IP only |
@@ -85,6 +86,19 @@ Runs stream their output, can be cancelled and are kept in history. Nothing runs
 - **Swap:** Colima's VM has no swap, so when memory runs out, containers are killed. A 1–2 GiB swap file turns that into a slowdown.
 - **Return space to macOS:** Docker deleting data does not shrink the disk file until the VM trims it. Cleanups trim automatically.
 
+### Kubernetes (multiple clusters)
+Install the tools once with `brew install k3d kubectl`, then go to **Kubernetes → New cluster**. Each cluster is k3s running in a few Docker containers inside the Colima VM. A 1-server, 1-agent cluster uses about 600 MB and starts in about 90 s. Many clusters can run side by side, even on different Kubernetes versions.
+- **Contexts:** each cluster gets the kubectl context `k3d-<name>`. Your current context changes only if you tick "Make it the active kubectl context" or click **Use with kubectl**.
+- **Localhost only:** the API listens on 127.0.0.1 on a random port, and opened ports (for example `8080:80` for Ingress) bind to 127.0.0.1 too.
+- **Open a cluster** to see:
+  - deployments (scale, rolling restart), pods (logs, delete) and services
+  - nodes
+  - an **Apply** tab with **Validate** (a server-side dry run) and an example app
+  - **Connect** commands
+- **Images:** use **Import a local image** to run what you built without a registry, or tick **shared local registry** to push to `localhost:5050` and pull as `k3d-registry.localhost:5050/<image>` from every connected cluster.
+- **Memory:** clusters share the VM's memory. Give Docker 4 GiB for two or more clusters and add swap. Stopped clusters use no memory.
+- **Deep links:** `#/kubernetes/<cluster>/workloads|nodes|apply|connect`.
+
 ### External drives
 
 ```mermaid
@@ -133,6 +147,7 @@ flowchart LR
 | `advanced.py` | Job runner (multi-step, optional steps), projects, backups |
 | `memguard.py` | Memory probe, reclaim, swap, guard and maintenance |
 | `disk.py` | Disk usage, log cleanup, `fstrim` |
+| `kube.py` | k3d clusters: create/start/stop/delete, workloads, nodes, apply, logs, scale, image import, registry |
 | `storage.py` | Drives, external volumes, moving the engine disk, unplug watcher, resume |
 | `diskmove.py` | Sparse-aware, checksummed copy of the disk folder |
 | `diskguard.py` | DiskArbitration unmount-approval callback (ctypes) |

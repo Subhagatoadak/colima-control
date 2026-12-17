@@ -5,7 +5,7 @@ if [[ "$(uname)" != Darwin ]]; then echo "Build on macOS with Xcode Command Line
 APP="${APP_PATH:-Colima Control.app}"  # BuildDMG builds into a temp folder so a running copy is never overwritten
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 rm -rf "$APP/Contents/Resources/__pycache__"
-cp control.py advanced.py memguard.py ai.py remote.py events.py workflows.py disk.py storage.py diskmove.py diskguard.py app.js learn.js app.css index.html favicon.svg apple-touch-icon.png AppIcon.icns "$APP/Contents/Resources/"
+cp control.py advanced.py memguard.py ai.py remote.py events.py workflows.py disk.py storage.py diskmove.py diskguard.py kube.py app.js learn.js app.css index.html favicon.svg apple-touch-icon.png AppIcon.icns "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

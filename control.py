@@ -147,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
             if not self.allowed_action(a):return self.send({"ok":False,"error":"Remote access settings can only be changed on the Mac."},403)
             d["_remote"]=self.REMOTE_MODE=="1"  # set server-side; never trusted from the client
             if a.startswith("remote-"):return self.send(REMOTE.action(d))
-            self.send(ADV.action(d) if a.startswith(("workspace-","job-","snapshot-","memguard-","events-","workflow-","disk-","storage-")) or a in ("diagnose","remediate","prune-cache","memory-status","memory-limit") else action(d))
+            self.send(ADV.action(d) if a.startswith(("workspace-","job-","snapshot-","memguard-","events-","workflow-","disk-","storage-","kube-")) or a in ("diagnose","remediate","prune-cache","memory-status","memory-limit") else action(d))
         except (ValueError,TypeError,KeyError,AttributeError,OSError,subprocess.TimeoutExpired) as e:self.send({"ok":False,"error":str(e)},400)
 PAIR_PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Colima Control</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f8fa;color:#0b1424;font:15px -apple-system,BlinkMacSystemFont,sans-serif}

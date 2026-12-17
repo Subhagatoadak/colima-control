@@ -20,6 +20,7 @@ function h(tag, props, ...kids) {
   return e;
 }
 const I = {
+  k8s: '<path d="M12 2.5l8.5 4.2v9.6L12 21.5l-8.5-5.2V6.7z"/><circle cx="12" cy="12" r="2.6"/><path d="M12 5.5v3.9M12 14.6v3.9M6.2 8.6l3.6 2.1M14.2 13.3l3.6 2.1M6.2 15.4l3.6-2.1M14.2 10.7l3.6-2.1"/>',
   home: '<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   box: '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   layers: '<path d="M12 2l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5M3 17l9 5 9-5"/>',
@@ -731,6 +732,150 @@ function buildRun(root, id) {
 }
 
 /* Projects (Compose) */
+/* Kubernetes (k3d clusters) */
+const K8S_EXAMPLE = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: hello }
+  template:
+    metadata:
+      labels: { app: hello }
+    spec:
+      containers:
+        - name: web
+          image: nginx:alpine
+          ports: [{ containerPort: 80 }]
+          resources:
+            limits: { memory: 64Mi, cpu: 100m }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello
+spec:
+  selector: { app: hello }
+  ports: [{ port: 80 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hello
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: hello, port: { number: 80 } } }
+`;
+async function newClusterModal() {
+  const v = await modal({
+    title: 'New Kubernetes cluster', ok: 'Create cluster',
+    body: 'A cluster runs as a few containers inside your Docker VM. A 1-server, 1-agent cluster uses about 600 MB and is ready in about a minute.',
+    fields: [
+      { name: 'name', label: 'Name', placeholder: 'dev', hint: 'Lowercase letters, numbers and dashes. kubectl context: k3d-<name>' },
+      { name: 'servers', label: 'Control-plane servers', type: 'select', options: [['1', '1 (normal)'], ['3', '3 (high availability, about 3× memory)']] },
+      { name: 'agents', label: 'Worker agents', type: 'select', value: '1', options: [['0', '0 (server also runs workloads)'], ['1', '1'], ['2', '2'], ['3', '3']] },
+      { name: 'ports', label: 'Open ports on this Mac (optional)', placeholder: '8080:80, 8443:443', hint: 'Mac port : cluster port, through the built-in load balancer. Use 8080:80 to reach Ingress (Traefik) at http://localhost:8080' },
+      { name: 'image', label: 'Kubernetes version (optional)', placeholder: 'rancher/k3s:v1.35.5-k3s1', hint: 'Leave empty for k3d\'s default. Different clusters can run different versions.' },
+      { name: 'memory', label: 'Memory limit per node (optional)', placeholder: '1g', hint: 'For example 768m or 1g. Leave empty for no limit.' },
+      { name: 'switch', type: 'check', label: 'Make it the active kubectl context', hint: 'Otherwise your current context stays as it is.' },
+      { name: 'registry', type: 'check', label: 'Connect the shared local registry', hint: 'Push images to localhost:5050 and every connected cluster can pull them.' },
+      { name: 'no_traefik', type: 'check', label: 'Leave out the Traefik ingress controller', hint: 'Saves about 50 MB if you do not need Ingress.' }],
+    validate: v => /^[a-z][a-z0-9-]{0,30}$/.test(v.name) ? null : 'Use lowercase letters, numbers and dashes, starting with a letter'
+  });
+  if (!v) return;
+  const ports = v.ports.split(/[,\s]+/).filter(Boolean);
+  run('kube-create', { ...v, ports, servers: +v.servers, agents: +v.agents }, { label: 'Create cluster ' + v.name, success: `Cluster ${v.name} is ready (kubectl --context k3d-${v.name})` });
+}
+function applyPanel(cluster, body) {
+  const ta = h('textarea', { rows: 16, class: 'mono', placeholder: 'Paste a Kubernetes manifest (YAML). Several documents separated by --- are fine.', style: 'font:12.5px/1.5 var(--mono)' });
+  const out = h('div');
+  const go2 = async (dry, b) => { b.disabled = true; const r = await call('kube-apply', { cluster, manifest: ta.value, dry_run: dry }); b.disabled = false; out.replaceChildren(h('pre', { style: 'margin-top:10px' }, r.ok ? (dry ? 'Valid. The cluster accepts it:\n' : '') + r.output : r.error)); if (r.ok && !dry) toast('Applied to ' + cluster) };
+  body.append(ta, h('div', { class: 'actions', style: 'margin-top:10px' }, B('Validate', b => go2(true, b), { icon: 'check' }), B('Apply', b => go2(false, b), { cls: 'primary', icon: 'upload' }), B('Insert example', () => { ta.value = K8S_EXAMPLE }, { cls: 'ghost' })),
+    h('p', { class: 'hint' }, 'Validate asks the cluster to check the manifest without changing anything (server-side dry run). Only apply manifests you trust.'), out);
+}
+function clusterDrawer(c, tab) {
+  const ctx = 'k3d-' + c.name;
+  openDrawer({
+    title: c.name, sub: `kubectl context ${ctx} · API ${c.api || '—'}`, badge: pill(c.running ? 'Running' : 'Stopped', c.running ? 'good' : 'off'), tab,
+    tabs: [
+      { id: 'work', label: 'Workloads', render: async body => {
+        if (!c.running) return body.append(empty('k8s', 'Cluster is stopped', 'Start it to see its workloads.'));
+        const r = await call('kube-workloads', { cluster: c.name }); if (!r.ok) return body.append(errorBox(r));
+        const sys = S('kpods', { sys: false });
+        const draw = () => {
+          const keep = x => sys.sys || !/^kube-/.test(x.namespace);
+          body.replaceChildren(h('div', { class: 'toolbar' }, searchBox(sys, 'Search pods'), h('label', { class: 'check', style: 'margin:0' }, (() => { const i = h('input', { type: 'checkbox', checked: sys.sys }); i.onchange = () => { sys.sys = i.checked; draw() }; return i })(), h('span', {}, 'Show system pods'))));
+          const deps = r.deployments.filter(keep);
+          if (deps.length) body.append(h('h3', { style: 'margin:6px 0 8px' }, 'Deployments'), dataTable(S('kdeps'), deps, [{ key: 'name', label: 'Name', render: x => h('span', { class: 'cell-main' }, x.name) }, { key: 'namespace', label: 'Namespace' }, { key: 'ready', label: 'Ready' }],
+            { rowKey: x => x.namespace + '/' + x.name, actions: x => [B('Scale', async () => { const v = await modal({ title: 'Scale ' + x.name, ok: 'Scale', fields: [{ name: 'n', label: 'Replicas', type: 'number', value: x.replicas }], validate: v => +v.n >= 0 && +v.n <= 50 ? null : 'Use 0–50' }); if (v) run('kube-scale', { cluster: c.name, namespace: x.namespace, name: x.name, replicas: +v.n }, { label: 'Scale ' + x.name, success: 'Scaled', after: () => show() }) }, { cls: 'sm' }), B('Restart', b => run('kube-restart', { cluster: c.name, namespace: x.namespace, name: x.name, kind: 'deployment' }, { button: b, label: 'Restart ' + x.name, success: 'Rolling restart started' }), { cls: 'sm ghost', icon: 'restart' })] }));
+          body.append(h('h3', { style: 'margin:16px 0 8px' }, 'Pods'), dataTable(sys, r.pods.filter(keep), [
+            { key: 'name', label: 'Pod', render: x => h('span', { class: 'cell-main' }, x.name) }, { key: 'namespace', label: 'Namespace' },
+            { key: 'phase', label: 'Status', render: x => pill(x.phase, x.phase === 'Running' || x.phase === 'Succeeded' ? 'good' : /Err|Crash|BackOff|Failed/.test(x.phase) ? 'bad' : 'warn') },
+            { key: 'ready', label: 'Ready' }, { key: 'restarts', label: 'Restarts' }],
+            { rowKey: x => x.namespace + '/' + x.name, emptyTitle: 'No pods', emptyText: 'Apply a manifest in the Apply tab.',
+              actions: x => [B('Logs', () => openDrawer({ title: x.name, sub: x.namespace + ' · ' + c.name, tabs: [{ id: 'l', label: 'Logs', render: async b => { const l = await call('kube-logs', { cluster: c.name, namespace: x.namespace, pod: x.name }); b.append(h('pre', { class: 'tall' }, l.ok ? (l.output || '(no output)') : l.error)) } }] }), { cls: 'sm', icon: 'logs' }),
+                moreBtn([{ label: 'Delete pod (it is recreated if managed)', icon: 'trash', danger: true, fn: () => run('kube-delete-pod', { cluster: c.name, namespace: x.namespace, pod: x.name }, { label: 'Delete pod ' + x.name, confirm: { title: `Delete pod ${x.name}?`, body: 'A pod owned by a deployment is replaced automatically.', ok: 'Delete', danger: true } }) }])] }));
+          const svcs = r.services.filter(keep);
+          if (svcs.length) body.append(h('h3', { style: 'margin:16px 0 8px' }, 'Services'), dataTable(S('ksvcs'), svcs, [{ key: 'name', label: 'Name', render: x => h('span', { class: 'cell-main' }, x.name) }, { key: 'namespace', label: 'Namespace' }, { key: 'type', label: 'Type' }, { key: 'ports', label: 'Ports' }], { rowKey: x => x.namespace + '/' + x.name }));
+        };
+        sys.redraw = draw; draw();
+      } },
+      { id: 'nodes', label: 'Nodes', render: async body => {
+        if (!c.running) return body.append(empty('k8s', 'Cluster is stopped', 'Start it to see its nodes.'));
+        const r = await call('kube-nodes', { cluster: c.name }); if (!r.ok) return body.append(errorBox(r));
+        body.append(dataTable(S('knodes'), r.nodes, [{ key: 'name', label: 'Node', render: x => h('span', { class: 'cell-main' }, x.name) }, { key: 'roles', label: 'Role' }, { key: 'ready', label: 'Status', render: x => pill(x.ready ? 'Ready' : 'Not ready', x.ready ? 'good' : 'bad') }, { key: 'version', label: 'Version' }], { rowKey: x => x.name }),
+          h('p', { class: 'hint' }, 'Nodes are containers in your Docker VM, so they share its CPU and memory.'));
+      } },
+      { id: 'apply', label: 'Apply', render: body => applyPanel(c.name, body) },
+      { id: 'connect', label: 'Connect', render: body => body.append(
+        h('p', {}, 'Use this cluster from Terminal. Your kubeconfig (~/.kube/config) already has its context:'),
+        h('pre', {}, `kubectl --context ${ctx} get pods -A\nkubectl config use-context ${ctx}   # make it the default`),
+        h('p', { style: 'margin-top:14px' }, 'Run an image you built locally (no registry needed):'),
+        h('pre', {}, `k3d image import my-app:latest -c ${c.name}\nkubectl --context ${ctx} create deployment my-app --image=my-app:latest`),
+        h('p', { class: 'hint' }, 'Imported images need imagePullPolicy: IfNotPresent (or a tag other than :latest).'),
+        c.ports.length ? [h('p', { style: 'margin-top:14px' }, 'Open on this Mac:'), h('pre', {}, c.ports.map(p => 'http://localhost:' + p.split('→')[0]).join('\n'))] : null) },
+    ]
+  });
+  const show = () => clusterDrawer(c, 'work');
+}
+async function viewKube(root, args = []) {
+  root.append(pageHead('Kubernetes', 'Run several Kubernetes clusters at once. Each cluster is a few containers inside your Docker VM, and its API listens only on this Mac.', [B('New cluster', () => newClusterModal(), { cls: 'primary', icon: 'plus' })]));
+  const [st, vm] = await Promise.all([call('kube-status'), call('vm-info')]);
+  if (!st.ok) return root.append(errorBox(st));
+  if (!st.k3d || !st.kubectl) return root.append(card('Set up Kubernetes', [h('p', { style: 'margin-bottom:10px' }, 'Clusters are created with k3d (Kubernetes in Docker, using k3s). Install it once:'), h('pre', {}, 'brew install k3d kubectl'), h('div', { class: 'actions', style: 'margin-top:12px' }, B('Check again', () => refresh(), { cls: 'primary', icon: 'restart' }))]));
+  if (st.error) root.append(card(null, h('div', { class: 'attn' }, h('div', { class: 'ic warn' }, ic('alert')), h('div', { class: 'tx' }, h('b', {}, 'Docker is not reachable'), h('small', {}, st.error)), B('Start Docker', b => run('vm-start-current', {}, { button: b, label: 'Start Docker' }), { cls: 'sm primary' }))));
+  const gib = vm.vm && vm.vm.memory_gib, clusters = st.clusters || [];
+  if (gib && gib < 4 && clusters.length) root.append(card(null, h('div', { class: 'attn' }, h('div', { class: 'ic info' }, ic('chip')), h('div', { class: 'tx' }, h('b', {}, `Docker has ${gib} GiB of memory`), h('small', {}, 'Each cluster uses roughly 0.5–1 GB. For two or more clusters, give Docker 4 GiB in Settings and add swap on the Memory page.')), B('Open Settings', () => go('settings'), { cls: 'sm' }))));
+  root.append(h('div', { class: 'toolbar' }, h('span', { class: 'muted' }, `k3d ${st.k3d} · kubectl context: `), h('code', { class: 'mono' }, st.context || 'none'), st.registry ? pill('Registry localhost:5050', 'info plain') : null));
+  if (!clusters.length) return root.append(card(null, empty('k8s', 'No clusters yet', 'Create one cluster per project or environment, for example dev, staging and ml. They run side by side.', [B('New cluster', () => newClusterModal(), { cls: 'primary', icon: 'plus' })])));
+  const grid = h('div', { class: 'grid2' });
+  clusters.forEach(c => {
+    const active = st.context === c.context;
+    grid.append(card(null, [
+      h('div', { style: 'display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap' }, h('h2', { style: 'cursor:pointer' }, c.name), pill(!c.running ? 'Stopped' : c.ready ? 'Running' : 'Starting…', !c.running ? 'off' : c.ready ? 'good' : 'warn'), active ? pill('Active in kubectl', 'info plain') : null),
+      h('div', { class: 'kv-grid', style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px' },
+        h('div', { class: 'kv' }, h('span', {}, 'Servers'), h('b', {}, `${c.servers_running}/${c.servers}`)), h('div', { class: 'kv' }, h('span', {}, 'Agents'), h('b', {}, `${c.agents_running}/${c.agents}`)), h('div', { class: 'kv' }, h('span', {}, 'API'), h('b', { style: 'font-size:12.5px' }, c.api || '—'))),
+      c.ports.length ? h('p', { class: 'hint', style: 'margin:-4px 0 10px' }, 'Ports: ', c.ports.map(p => h('a', { href: 'http://localhost:' + p.split('→')[0], target: '_blank', style: 'margin-right:8px' }, 'localhost:' + p))) : null,
+      h('div', { class: 'actions' },
+        B('Open', () => clusterDrawer(c), { cls: 'primary sm', icon: 'eye' }),
+        c.running ? B('Stop', b => run('kube-stop', { cluster: c.name }, { button: b, label: 'Stop ' + c.name, success: c.name + ' stopped' }), { cls: 'sm', icon: 'stop' }) : B('Start', b => run('kube-start', { cluster: c.name }, { button: b, label: 'Start ' + c.name, success: c.name + ' started' }), { cls: 'sm', icon: 'play' }),
+        active ? null : B('Use with kubectl', b => run('kube-use', { cluster: c.name }, { button: b, label: 'Use ' + c.name }), { cls: 'sm ghost' }),
+        moreBtn([{ label: 'Apply a manifest…', icon: 'upload', fn: () => clusterDrawer(c, 'apply') }, { label: 'Import a local image…', icon: 'download', fn: async () => { const v = await modal({ title: 'Import image into ' + c.name, body: 'Copies an image from Docker into the cluster, so pods can use it without a registry.', ok: 'Import', fields: [{ name: 'image', label: 'Image', placeholder: 'my-app:latest' }] }); if (v && v.image) run('kube-import', { cluster: c.name, image: v.image }, { label: 'Import ' + v.image, success: 'Imported into ' + c.name }) } },
+          { label: 'Connect from Terminal', icon: 'logs', fn: () => clusterDrawer(c, 'connect') }, '-',
+          { label: 'Delete cluster…', icon: 'trash', danger: true, fn: async () => { const v = await modal({ title: `Delete cluster ${c.name}?`, body: 'All its workloads and their data are removed, along with its kubectl context. Images and volumes elsewhere in Docker are kept.', ok: 'Delete forever', danger: true, fields: [{ name: 'confirm', label: 'Type the cluster name to confirm' }], validate: v => v.confirm === c.name ? null : 'The name does not match' }); if (v) run('kube-delete', { cluster: c.name }, { label: 'Delete cluster ' + c.name, success: c.name + ' deleted' }) } }]))]));
+  });
+  root.append(grid);
+  const deep = args[0] && clusters.find(c => c.name === args[0]);  // #/kubernetes/<cluster>/<tab>
+  if (deep && !drawer) setTimeout(() => clusterDrawer(deep, { workloads: 'work', nodes: 'nodes', apply: 'apply', connect: 'connect' }[args[1]] || 'work'), 0);
+  if (st.registry) root.append(card('Shared local registry', [h('p', {}, 'Push once, pull from every cluster created with "Connect the shared local registry":'), h('pre', {}, `docker tag my-app:latest localhost:5050/my-app:1.0\ndocker push localhost:5050/my-app:1.0\n# in your manifests:\nimage: ${st.registry.in_cluster}/my-app:1.0`)]));
+}
+
 async function viewProjects(root, args) {
   const d = await call('advanced'); const names = Object.keys(d.projects || {}); cache.projects = names;
   if (args[0] && d.projects[args[0]]) return projectDetail(root, args[0], d);
@@ -968,6 +1113,7 @@ const VIEWS = [
   { id: 'volumes', label: 'Volumes', icon: 'db', render: viewVolumes },
   { id: 'builds', label: 'Builds', icon: 'hammer', render: viewBuilds, live: true },
   { id: 'projects', label: 'Projects', icon: 'compose', render: viewProjects },
+  { id: 'kubernetes', label: 'Kubernetes', icon: 'k8s', render: viewKube, live: true },
   { id: 'memory', label: 'Memory', icon: 'chip', render: viewMemory, live: true },
   { id: 'disk', label: 'Disk', icon: 'disk', render: viewDisk },
   'sep',
@@ -988,7 +1134,7 @@ async function refresh(silent) {
   try { await v.render(root, args) } catch (e) { root.append(errorBox(e)) }
   if (!silent) progress(false);
   if (n !== seq) return;
-  const topic = { home: 'overview', containers: 'run', images: 'run', volumes: 'backups', builds: 'builds', projects: 'projects', memory: 'memory', disk: 'disk', activity: 'events' }[id] || (id === 'settings' && { storage: 'storage', remote: 'remote', ai: 'ai', general: 'start' }[args[0] || 'general']);
+  const topic = { home: 'overview', containers: 'run', images: 'run', volumes: 'backups', builds: 'builds', projects: 'projects', kubernetes: 'kubernetes', memory: 'memory', disk: 'disk', activity: 'events' }[id] || (id === 'settings' && { storage: 'storage', remote: 'remote', ai: 'ai', general: 'start' }[args[0] || 'general']);
   const headActs = topic && root.querySelector('.page-head');
   if (headActs) { let a = headActs.querySelector('.actions'); if (!a) { a = h('div', { class: 'actions' }); headActs.append(a) } a.prepend(B('How it works', () => go('learn/' + topic), { cls: 'ghost', icon: 'info' })) }
   $('#view').replaceWith(root);
@@ -1014,7 +1160,7 @@ function openPalette() {
     { g: 'Actions', label: engine.ok ? 'Stop Docker' : 'Start Docker', icon: engine.ok ? 'stop' : 'play', fn: () => engine.ok ? run('vm-stop', {}, { label: 'Stop Docker', confirm: { title: 'Stop Docker?', body: 'All running containers stop.', ok: 'Stop', danger: true } }) : run('vm-start-current', {}, { label: 'Start Docker' }) },
     { g: 'Actions', label: 'Restart Docker', icon: 'restart', fn: () => run('vm-restart', {}, { label: 'Restart Docker', confirm: { title: 'Restart Docker?', ok: 'Restart' } }) },
     { g: 'Actions', label: 'Free VM memory', icon: 'bolt', fn: () => freeMemory() }, { g: 'Actions', label: 'Clean up…', icon: 'eraser', fn: () => cleanupModal() }, { g: 'Actions', label: 'Return disk space to macOS', icon: 'disk', fn: () => returnSpace() },
-    { g: 'Actions', label: 'Run a container…', icon: 'play', fn: () => runContainerModal() }, { g: 'Actions', label: 'Pull an image…', icon: 'download', fn: pullModal }, { g: 'Actions', label: 'New volume…', icon: 'db', fn: () => newVolumeModal() }, { g: 'Actions', label: 'Storage & external drives', icon: 'disk', fn: () => go('settings/storage') },
+    { g: 'Actions', label: 'Run a container…', icon: 'play', fn: () => runContainerModal() }, { g: 'Actions', label: 'Pull an image…', icon: 'download', fn: pullModal }, { g: 'Actions', label: 'New volume…', icon: 'db', fn: () => newVolumeModal() }, { g: 'Actions', label: 'New Kubernetes cluster…', icon: 'k8s', fn: () => newClusterModal() }, { g: 'Actions', label: 'Storage & external drives', icon: 'disk', fn: () => go('settings/storage') },
     { g: 'Actions', label: 'New build workflow', icon: 'plus', fn: () => go('builds/new') }, { g: 'Actions', label: 'Ask Gemini about memory', icon: 'sparkles', fn: () => go('memory/ai') },
     { g: 'Actions', label: 'Show command output', icon: 'logs', fn: openOutput },
     ...TOPICS.map(t => ({ g: 'How it works', label: t.title, icon: t.icon, fn: () => go('learn/' + t.id) })), { g: 'Actions', label: live ? 'Turn live refresh off' : 'Turn live refresh on', icon: 'restart', fn: () => setLive(!live) },

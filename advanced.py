@@ -7,6 +7,9 @@ from events import Events
 from workflows import Workflows
 from disk import Disk
 from storage import Storage
+from kube import Kube
+
+ANSI=re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")  # colour codes from CLIs such as k3d
 
 class Advanced:
     def __init__(self, core, state=None):
@@ -22,6 +25,7 @@ class Advanced:
         self.workflows=Workflows(self)
         self.disk=Disk(self)
         self.storage=Storage(self)
+        self.kube=Kube(self)
     def load(self,name,default):
         try:return json.loads((self.root/name).read_text())
         except FileNotFoundError:return default
@@ -67,13 +71,13 @@ class Advanced:
                 for step in steps:
                     spec=step if isinstance(step,dict) else {"args":step}
                     if len(steps)>1:j["lines"].append("$ "+" ".join(spec["args"]))
-                    p=subprocess.Popen(spec["args"],stdin=subprocess.PIPE if spec.get("input") else None,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors="replace",env=self.c.ENV,start_new_session=True,cwd=spec.get("cwd"))
+                    p=subprocess.Popen(spec["args"],stdin=subprocess.PIPE if spec.get("input") else None,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors="replace",env=spec.get("env") or self.c.ENV,start_new_session=True,cwd=spec.get("cwd"))
                     if spec.get("input"):p.stdin.write(spec["input"]);p.stdin.close()
                     j["process"]=p
                     timer=threading.Timer(max(1,deadline-time.monotonic()),lambda:p.kill() if p.poll() is None else None);timer.start()
                     try:
                         with p.stdout as stream:
-                            for line in stream:j["lines"].append(line[:4000].rstrip())
+                            for line in stream:j["lines"].append(ANSI.sub("",line)[:4000].rstrip())
                         j["code"]=p.wait()
                     finally:timer.cancel()
                     if j["code"]!=0 and spec.get("optional"):j["lines"].append(f"(exit {j['code']}, continuing)");j["code"]=0;continue
@@ -172,6 +176,7 @@ class Advanced:
         if a.startswith("workflow-"):return self.workflows.action(d)
         if a.startswith("disk-"):return self.disk.action(d)
         if a.startswith("storage-"):return self.storage.action(d)
+        if a.startswith("kube-"):return self.kube.action(d)
         if a=="memory-status":
             host={}
             if platform.system()=="Darwin":

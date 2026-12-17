@@ -539,6 +539,49 @@ class EngineTests(unittest.TestCase):
         self.assertLess((self.root/"dst"/"datadisk").stat().st_blocks*512,8<<20)  # stayed sparse
         self.assertEqual(os.readlink(self.root/"dst"/"in_use_by"),"/x")
         with self.assertRaises(SystemExit):diskmove.main(["x","drop","/Users/me/important"])
+class KubeTests(unittest.TestCase):
+    """k3d clusters: safe arguments, validation and no surprise context switches."""
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.a=Advanced(control,Path(self.tmp.name)/"state");self.k=self.a.kube
+        patch.object(self.k,"tool",side_effect=lambda n:"/opt/homebrew/bin/"+n).start();self.addCleanup(patch.stopall)
+    def tearDown(self):self.tmp.cleanup()
+    def test_create_binds_to_localhost_and_keeps_context(self):
+        with patch.object(self.k,"clusters",return_value=[]),patch.object(self.k,"registry",return_value=None),patch.object(self.a,"job",return_value={"ok":True,"job":"j"}) as j:
+            self.k.create({"name":"dev","servers":1,"agents":2,"ports":["8080:80"],"registry":True,"no_traefik":True,"memory":"1g"})
+        steps=[s["args"] for s in j.call_args.args[0]]
+        self.assertEqual(steps[0][1:4],["registry","create","registry.localhost"]);self.assertIn("127.0.0.1:5050",steps[0])
+        args=steps[1];self.assertEqual(args[1:4],["cluster","create","dev"])
+        self.assertTrue(args[args.index("--api-port")+1].startswith("127.0.0.1:"))
+        self.assertIn("--kubeconfig-switch-context=false",args)  # current kubectl context untouched by default
+        self.assertIn("127.0.0.1:8080:80@loadbalancer",args);self.assertIn("--disable=traefik@server:*",args)
+        self.assertIn("k3d-registry.localhost:5050",args);self.assertEqual(args[args.index("--servers-memory")+1],"1g")
+        self.assertTrue(all("DOCKER_HOST" in s["env"] for s in j.call_args.args[0]))  # talks to Colima's Docker
+    def test_create_validation(self):
+        with patch.object(self.k,"clusters",return_value=[{"name":"dev"}]):
+            for bad in ({"name":"Dev"},{"name":"x;rm"},{"name":"dev"},{"name":"ok","servers":9},{"name":"ok","ports":["80"]},{"name":"ok","ports":["8080:99999"]},{"name":"ok","image":"evil/k3s:latest"},{"name":"ok","memory":"lots"}):
+                with self.assertRaises(ValueError,msg=str(bad)):self.k.create(bad)
+    def test_apply_uses_stdin_and_dry_run(self):
+        with patch.object(self.k,"run",return_value={"ok":True,"output":"deployment.apps/hello created","error":""}) as r:
+            self.k.apply("dev","kind: Pod",dry_run=True)
+        args=r.call_args.args[0];self.assertEqual(args[1:3],["--context","k3d-dev"]);self.assertIn("--dry-run=server",args)
+        self.assertEqual(r.call_args.args[2],"kind: Pod")
+        with self.assertRaises(ValueError):self.k.apply("dev","   ")
+    def test_object_names_validated(self):
+        for call in (lambda:self.k.logs("dev","kube system","p"),lambda:self.k.delete_pod("dev","default","../x"),lambda:self.k.restart("dev","default","job","x"),lambda:self.k.scale("dev","default","x",99),lambda:self.k.use("bad name")):
+            with self.assertRaises(ValueError):call()
+    def test_cluster_list_parsing(self):
+        data=[{"name":"dev","serversCount":1,"serversRunning":1,"agentsCount":2,"agentsRunning":2,"nodes":[
+            {"name":"k3d-dev-server-0","role":"server","serverOpts":{"kubeAPI":{"Binding":{"HostIp":"127.0.0.1","HostPort":"6551"}}}},
+            {"name":"k3d-dev-serverlb","role":"loadbalancer","portMappings":{"6443/tcp":[{"HostPort":"6551"}],"80/tcp":[{"HostIp":"127.0.0.1","HostPort":"8080"}]}}]}]
+        with patch.object(self.k,"run",side_effect=[{"ok":True,"output":json.dumps(data),"error":""},{"ok":True,"output":"minikube\nk3d-dev\n","error":""}]):
+            c=self.k.clusters()[0]
+        self.assertTrue(c["ready"])
+        self.assertEqual((c["context"],c["api"],c["ports"],c["running"]),("k3d-dev","127.0.0.1:6551",["8080→80"],True))
+    def test_missing_tools_explained(self):
+        with patch.object(self.k,"tool",return_value=None):
+            st=self.k.status();self.assertIsNone(st["k3d"])
+            with self.assertRaises(ValueError) as e:self.k.create({"name":"dev"})
+        self.assertIn("brew install k3d",str(e.exception))
 def Storage_reload(adv):
     from storage import Storage
     return Storage(adv)
