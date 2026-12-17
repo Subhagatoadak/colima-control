@@ -309,10 +309,34 @@ function drawDiagram(topic, onNode) {
   return { svg, highlight, edgesOf: id => topic.edges.filter(e => e.from === id || e.to === id).map(e => e.from + '>' + e.to) };
 }
 let learnKeys = null;
+const copyBtn = c => B('', () => navigator.clipboard.writeText(c).then(() => toast('Command copied', 'ok'), () => toast('Copy not allowed here', 'bad')), { cls: 'sm ghost icon', icon: 'copy', title: 'Copy command' });
+function commandsCard(id) {
+  const list = COMMANDS[id]; if (!list) return null;
+  return card('Commands behind this', [h('p', { class: 'hint', style: 'margin:0 0 10px' }, CMD_NOTE, ' ', h('a', { href: '#/learn/commands' }, 'See all commands →')), commandList(list, h, copyBtn)]);
+}
+function viewCommands(root, nav) {
+  const st = S('cmds');
+  const body = h('div', {});
+  const draw = () => {
+    const t = st.q.trim().toLowerCase(), m = x => !t || (x.c + ' ' + x.d).toLowerCase().includes(t);
+    const parts = TOPICS.filter(tp => (COMMANDS[tp.id] || []).some(m)).map(tp => h('section', { class: 'cmd-group' },
+      h('h3', {}, ic(tp.icon), h('a', { href: '#/learn/' + tp.id }, tp.title)), commandList(COMMANDS[tp.id].filter(m), h, copyBtn)));
+    body.replaceChildren(...(parts.length ? parts : [h('p', { class: 'muted' }, 'No command matches "' + st.q + '".')]));
+  };
+  st.redraw = draw; draw();
+  const total = Object.values(COMMANDS).reduce((n, l) => n + l.length, 0);
+  root.append(h('div', { class: 'learn' }, nav, h('div', { class: 'learn-main' },
+    card(null, [h('h2', {}, 'Command reference'), h('p', { style: 'margin:3px 0 12px;font-size:13px' }, `Every command Colima Control runs for you (${total} in all), what it does and how it works. You can copy any of them into Terminal.`),
+      h('p', { class: 'hint', style: 'margin:0 0 12px' }, CMD_NOTE, ' Commands marked "changes things" start, stop, create or delete something.'),
+      h('div', { class: 'toolbar' }, searchBox(st, 'Search commands, e.g. prune, k3d, swap'))]),
+    card(null, body))));
+}
 function viewLearn(root, args) {
   const topic = TOPICS.find(t => t.id === args[0]) || TOPICS[0];
   root.append(pageHead('How it works', 'Click any box to see what it does, or press Play to walk through the process step by step.'));
-  const nav = h('nav', { class: 'learn-nav' }, TOPICS.map(t => h('a', { href: '#/learn/' + t.id, class: 'learn-topic' + (t.id === topic.id ? ' on' : '') }, ic(t.icon), h('span', {}, t.title))));
+  const nav = h('nav', { class: 'learn-nav' }, TOPICS.map(t => h('a', { href: '#/learn/' + t.id, class: 'learn-topic' + (t.id === topic.id && args[0] !== 'commands' ? ' on' : '') }, ic(t.icon), h('span', {}, t.title))),
+    h('a', { href: '#/learn/commands', class: 'learn-topic cmd-link' + (args[0] === 'commands' ? ' on' : '') }, ic('logs'), h('span', {}, 'All commands')));
+  if (args[0] === 'commands') return viewCommands(root, nav);
   let step = -1, timer = null;
   const counter = h('span', { class: 'muted', style: 'font-size:12.5px;min-width:70px;text-align:center' });
   const detail = h('div', { class: 'learn-detail' }), stepList = h('ol', { class: 'learn-steps' });
@@ -331,7 +355,7 @@ function viewLearn(root, args) {
       h('div', { class: 'flow-wrap' }, dia.svg),
       h('div', { class: 'legend learn-legend' }, [['user', 'You'], ['app', 'Colima Control'], ['mac', 'macOS'], ['vm', 'Linux VM / Docker'], ['data', 'Storage'], ['ext', 'Online service'], ['warn', 'Safety']].filter(([k]) => topic.nodes.some(n => n.kind === k)).map(([k, l]) => h('span', { style: `--c:${KIND[k][0]}` }, l)))]),
     h('div', { class: 'grid2' }, card('Steps', stepList), card('Details', detail)));
-  main.append(guideCard(topic.id) || '');
+  main.append(guideCard(topic.id) || '', commandsCard(topic.id) || '');
   root.append(h('div', { class: 'learn' }, nav, main));
   goStep(+args[1] > 0 ? +args[1] - 1 : -1);
   if (learnKeys) document.removeEventListener('keydown', learnKeys);
@@ -439,4 +463,120 @@ const GUIDE = {
 function guideCard(topicId) {
   const g = GUIDE[topicId]; if (!g) return null;
   return card('In detail', h('div', { class: 'guide' }, g.map(s => h('section', {}, h('h3', {}, s.h), (s.p || []).map(t => h('p', {}, t)), s.li ? h('ul', {}, s.li.map(t => h('li', {}, t))) : null))));
+}
+
+/* ───────── command reference: the real commands the backend runs, per topic ─────────
+   c = command you can type in Terminal, d = what it does / how it works, w = changes or deletes things. */
+const CMD_NOTE = 'The app adds "--context colima" to every docker command and "--profile default" to every colima command, so it always talks to Colima even if your Terminal points elsewhere. Commands are run directly (never through a shell), with fixed arguments. Things like <name> are placeholders.';
+const COMMANDS = {
+  overview: [
+    { c: 'colima status', d: 'Asks Colima whether the Linux VM is running, and with which runtime, CPU, memory and disk. The status pill at the bottom of the app comes from this.' },
+    { c: 'docker version --format {{.Server.Version}}', d: 'Asks the Docker engine inside the VM for its version. If this answers, Docker is reachable through the colima context.' },
+    { c: 'docker context ls', d: 'Lists Docker contexts. Colima creates one called "colima" that points at the socket ~/.colima/default/docker.sock.' },
+  ],
+  start: [
+    { c: 'colima start --cpu 2 --memory 2 --disk 60 --runtime docker --vm-type vz --mount-type virtiofs', d: 'Creates or boots the VM with Apple\'s Virtualization framework (vz) and fast virtiofs file sharing, then starts Docker inside it. Memory and disk are in GiB. On an existing VM the disk can only grow.', w: 1 },
+    { c: 'colima start', d: 'Boots the VM with the settings it already has. Used by "Start" when you have not changed CPU, memory or disk.' },
+    { c: 'colima stop', d: 'Stops Docker cleanly, then shuts the VM down. Running containers stop; nothing is deleted.', w: 1 },
+    { c: 'colima restart', d: 'Stop followed by start. Useful after changing settings or when Docker is stuck.', w: 1 },
+    { c: 'colima list', d: 'Shows every Colima profile with its status, CPU, memory, disk and architecture.' },
+  ],
+  run: [
+    { c: 'docker pull <image>', d: 'Downloads an image (for example nginx:latest) from its registry into the VM.' },
+    { c: 'docker run -d --name <name> -p 127.0.0.1:8080:80 -v <volume>:/data <image>', d: 'Creates and starts a container in the background (-d). -p publishes container port 80 as localhost:8080 on your Mac; -v attaches a volume so data survives the container.', w: 1 },
+    { c: 'docker ps -a --format {{json .}}', d: 'Lists all containers, including stopped ones, as JSON. The Containers page is built from this.' },
+    { c: 'docker stats --no-stream --all', d: 'One snapshot of CPU, memory, network and disk I/O per container.' },
+    { c: 'docker start <container>\ndocker stop <container>\ndocker restart <container>', d: 'Starts, stops (SIGTERM, then SIGKILL after 10 s) or restarts a container. Its files and settings are kept.', w: 1 },
+    { c: 'docker logs --tail 200 <container>', d: 'Prints the last 200 lines the container wrote to stdout/stderr.' },
+    { c: 'docker inspect <container>', d: 'Full JSON description: mounts, ports, environment, limits, health and state.' },
+    { c: 'docker rm <container>', d: 'Deletes a stopped container. Its volumes are kept.', w: 1 },
+  ],
+  memory: [
+    { c: 'colima ssh -- free -m', d: 'Runs free inside the VM to show its total, used and available memory (the VM is what actually holds your containers).' },
+    { c: 'sysctl -n hw.memsize\nmemory_pressure -Q', d: 'macOS commands for the Mac\'s total RAM and how much memory pressure macOS is under.' },
+    { c: 'colima ssh -- sudo sh -c "sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory"', d: '"Free memory": writes pending data to disk, drops the VM\'s clean file cache, and compacts free memory so it can be handed back. Safe: only cache that can be re-read is dropped.', w: 1 },
+    { c: 'colima ssh -- sudo sh -c "fallocate -l 1024M /colima-control.swap && chmod 600 /colima-control.swap && mkswap /colima-control.swap && swapon /colima-control.swap && sysctl -w vm.swappiness=20"', d: 'Adds a swap file inside the VM so a memory spike slows things down instead of killing a container. Swappiness 20 means "only swap when really needed".', w: 1 },
+    { c: 'docker update --memory 512m --memory-swap 512m <container>', d: 'Changes a running container\'s memory limit without restarting it. The memory guard uses this to grow or shrink limits dynamically.', w: 1 },
+  ],
+  disk: [
+    { c: 'docker system df', d: 'How much space images, containers, volumes and build cache use, and how much is reclaimable.' },
+    { c: 'docker builder prune -a -f', d: 'Deletes all unused build cache. Builds afterwards are slower once, then cached again.', w: 1 },
+    { c: 'docker image prune -f', d: 'Deletes dangling images (old layers with no tag).', w: 1 },
+    { c: 'docker image prune -a -f', d: 'Deletes every image not used by a container. They can be pulled again.', w: 1 },
+    { c: 'docker container prune -f\ndocker network prune -f', d: 'Deletes stopped containers and unused networks. Volumes are never pruned by the app, because they hold data.', w: 1 },
+    { c: 'colima ssh -- sudo sh -c \'truncate -s 0 /var/lib/docker/containers/<id>/<id>-json.log\'', d: 'Empties a container\'s log file, which can grow to gigabytes.', w: 1 },
+    { c: 'colima ssh -- sudo sh -c "sync; fstrim -v /var/lib/docker; fstrim -v /"', d: 'Tells the virtual disk which blocks are free, so the disk image file on your Mac actually shrinks. Without this, deleting images frees space inside the VM but not on the Mac.', w: 1 },
+  ],
+  builds: [
+    { c: 'git -C <folder> pull --ff-only', d: 'Workflow step "Git pull": updates your code, refusing if it would need a merge.' },
+    { c: 'docker build -t <tag> [-f Dockerfile] [--build-arg K=V] [--no-cache] [--platform linux/amd64] <folder>', d: 'Builds an image from a Dockerfile. Layers are cached, so unchanged steps are instant.' },
+    { c: 'docker run --rm --network bridge [-v <folder>:/workspace -w /workspace] <image> <command>', d: 'Workflow step "Run tests": runs a throwaway container; a non-zero exit code fails the workflow.' },
+    { c: 'docker tag <source> <tag>\ndocker push <tag>', d: 'Gives an image another name, then uploads it to a registry (you must be logged in with docker login).' },
+    { c: 'docker stop <name>\ndocker rm <name>\ndocker run -d --name <name> -p 127.0.0.1:<port> <image>', d: 'Workflow step "Replace running container": swaps the old container for one from the new image.', w: 1 },
+    { c: 'docker builder prune -f --filter until=168h', d: 'Clears build cache older than 7 days.', w: 1 },
+  ],
+  projects: [
+    { c: 'docker compose --project-directory <folder> -p <name> up -d --build', d: 'Reads compose.yaml, builds what needs building, and starts every service with its networks and volumes.', w: 1 },
+    { c: 'docker compose -p <name> ps -a --format json', d: 'Lists the project\'s services and their state.' },
+    { c: 'docker compose -p <name> stop\ndocker compose -p <name> down', d: 'stop pauses the services; down also removes their containers and network (volumes are kept).', w: 1 },
+    { c: 'docker compose -p <name> logs --follow --tail 100', d: 'Streams the combined logs of all services.' },
+    { c: 'docker compose -p <name> pull --ignore-buildable', d: 'Downloads newer versions of the images the project uses.' },
+    { c: 'docker compose -p <name> run --rm --no-deps <service>', d: 'Runs a one-off copy of a service (for example a migration) without starting its dependencies.' },
+  ],
+  kubernetes: [
+    { c: 'export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock', d: 'k3d does not know about Docker contexts, so the app points it at Colima\'s Docker socket. Do the same in Terminal before using k3d yourself.' },
+    { c: 'k3d cluster create <name> --servers 1 --agents 1 --api-port 127.0.0.1:<port> -p 127.0.0.1:8080:80@loadbalancer --registry-use k3d-registry.localhost:5050 --kubeconfig-update-default --kubeconfig-switch-context=false --wait', d: 'Creates a cluster: each server and agent is a Docker container running k3s, plus a load-balancer container that forwards your ports. The API and ports listen on 127.0.0.1 only. Adds context k3d-<name> to ~/.kube/config without changing your current context.', w: 1 },
+    { c: 'k3d registry create registry.localhost --port 127.0.0.1:5050', d: 'A local image registry shared by your clusters. Push with docker push localhost:5050/<image>, use it in pods as k3d-registry.localhost:5050/<image>.', w: 1 },
+    { c: 'k3d cluster list -o json', d: 'Lists clusters with their nodes and ports. The cards on the Kubernetes page come from this.' },
+    { c: 'k3d cluster start <name>\nk3d cluster stop <name>\nk3d cluster delete <name>', d: 'stop keeps everything and frees memory; delete removes the cluster\'s containers and its kubeconfig entry.', w: 1 },
+    { c: 'k3d image import <image> -c <name>', d: 'Copies an image you built locally into every node of the cluster, so pods can use it without a registry.' },
+    { c: 'kubectl config get-contexts\nkubectl config use-context k3d-<name>', d: 'Lists clusters kubectl knows about, and makes one the default ("Use with kubectl").' },
+    { c: 'kubectl --context k3d-<name> get pods,deployments,services -A -o json', d: 'Reads what is running. The app always names the context explicitly, so it never acts on the wrong cluster.' },
+    { c: 'kubectl --context k3d-<name> apply --dry-run=server -f -', d: '"Validate": the cluster checks the manifest (read from stdin) fully but changes nothing. Without --dry-run it is "Apply".', w: 1 },
+    { c: 'kubectl --context k3d-<name> scale deployment/<name> --replicas 3 -n <ns>', d: 'Changes how many copies of a deployment run.', w: 1 },
+    { c: 'kubectl --context k3d-<name> rollout restart deployment/<name> -n <ns>', d: 'Replaces the pods one by one with fresh ones, without downtime.', w: 1 },
+    { c: 'kubectl --context k3d-<name> logs <pod> -n <ns> --all-containers --tail 400 --timestamps', d: 'The last 400 log lines of every container in a pod.' },
+    { c: 'kubectl --context k3d-<name> delete pod <pod> -n <ns>', d: 'Deletes a pod; its deployment immediately creates a replacement.', w: 1 },
+  ],
+  storage: [
+    { c: 'diskutil info -plist /Volumes/<drive>', d: 'Reads the drive\'s format (APFS, HFS+ or ExFAT), free space and UUID. Docker\'s disk is only allowed on APFS or Mac OS Extended.' },
+    { c: 'colima stop\ndiskmove.py out ~/.colima/_lima/_disks/colima /Volumes/<drive>/Colima/engine/colima\ncolima start', d: '"Move Docker to drive": stops the VM, copies the disk image sparsely (only real data, not empty space), verifies it with SHA-256, replaces the original with a link to the copy, then starts again.', w: 1 },
+    { c: 'docker info --format "Docker {{.ServerVersion}} is running from the drive"', d: 'Proof step after a move: only succeeds if Docker really came up from the new disk.' },
+    { c: 'colima stop --force', d: 'Run immediately when the drive disappears without ejecting: freezes the VM so nothing more is written to a disk that is no longer there.', w: 1 },
+    { c: 'colima ssh -- sudo e2fsck -fy <device>', d: 'After an unsafe unplug: stops Docker inside the VM, unmounts its data disk, repairs it with e2fsck, remounts it, and starts Docker. Then the containers that were running are started again with docker start.', w: 1 },
+    { c: 'colima ssh -- sudo resize2fs <dev>', d: 'Grows Docker\'s filesystem to fill a larger disk after colima start --disk.', w: 1 },
+    { c: 'colima ssh -- sudo sysctl -w vm.dirty_expire_centisecs=300 vm.dirty_writeback_centisecs=100', d: 'Flushes written data to the drive after 3 seconds instead of 30, so less is lost if it is pulled.' },
+    { c: 'docker volume create --driver local --opt type=none --opt o=bind --opt device=/Volumes/<drive>/<folder> <name>', d: 'A volume whose files live in a folder on the drive, for datasets and models you also want to open in Finder.', w: 1 },
+    { c: 'colima stop\ndiskutil eject /Volumes/<drive>', d: '"Safely eject": stops Docker first, then ejects.', w: 1 },
+  ],
+  backups: [
+    { c: 'docker run --rm --network none -v <volume>:/data:ro alpine tar -cf - -C /data .', d: 'Backup: a temporary Alpine container mounts the volume read-only and streams it as a tar archive, which the app saves and hashes (SHA-256).' },
+    { c: 'docker volume create <new-name>', d: 'Restore always goes into a NEW volume, so a backup can never overwrite live data.', w: 1 },
+    { c: 'docker run --rm -i --network none -v <new-name>:/data alpine tar -xf - -C /data', d: 'Restore: streams the archive back into the new volume. No network, so nothing can leak.', w: 1 },
+    { c: 'docker ps -q --filter volume=<volume>', d: 'Checks which containers use a volume. A backup is refused while any are running, so a database is never copied mid-write.' },
+  ],
+  events: [
+    { c: 'docker events --format {{json .}} --filter type=container --filter event=oom --filter event=die --filter event=health_status --filter event=restart --filter event=start', d: 'A live stream of container events. Crashes and out-of-memory kills become alerts.' },
+    { c: 'osascript -e \'display notification "Container crashed" with title "Colima Control"\'', d: 'Shows a macOS notification for an alert.' },
+    { c: 'docker restart <container>', d: 'Auto-heal (off by default): restarts a container whose health check reports unhealthy, with a limit on how often.', w: 1 },
+  ],
+  ai: [
+    { c: 'docker inspect <container>', d: 'Evidence for Ask Gemini. Only allowlisted numbers and states are kept (status, exit code, OOM, health, restarts, memory, ports). Logs, environment variables, labels, mounts and paths are never sent.' },
+    { c: 'POST https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent', d: 'The only network call: your API key in the x-goog-api-key header, the allowlisted evidence in the body. Retried once after 3 s if Gemini is busy (429/500/503).' },
+    { c: 'docker start <container>\ndocker update --memory 512m --memory-swap 512m <container>', d: 'Fixes are only ever these predefined actions, and only after you click them. Gemini cannot run commands.', w: 1 },
+  ],
+  remote: [
+    { c: 'tailscale status --json', d: 'Finds this Mac\'s Tailscale address and whether Tailscale is connected.' },
+    { c: 'tailscale whois --json <ip>', d: 'For every remote request: which Tailscale user and device it comes from. Other accounts are refused.' },
+    { c: 'tailscale serve --bg --yes --tcp <port> tcp://127.0.0.1:<port>\ntailscale serve --tcp=<port> off', d: 'Shares (or stops sharing) a container port with your Tailscale devices only.', w: 1 },
+  ],
+  security: [
+    { c: 'curl -H "Origin: http://evil.example" http://127.0.0.1:<port>/api/status', d: 'What a malicious website would try: it is refused, because the origin is wrong and it does not know the per-launch token.' },
+    { c: 'lsof -nP -iTCP -sTCP:LISTEN | grep -i python', d: 'Check for yourself that the backend listens on 127.0.0.1 only (plus the Tailscale address when remote access is on).' },
+  ],
+};
+function commandList(list, el, copy) {
+  return el('div', { class: 'cmds' }, list.map(x => el('div', { class: 'cmd' + (x.w ? ' w' : '') },
+    el('div', { class: 'cmd-line' }, el('code', {}, x.c), copy ? copy(x.c) : null),
+    el('p', {}, x.w ? el('span', { class: 'cmd-tag' }, 'changes things') : null, x.d))));
 }

@@ -1163,7 +1163,7 @@ function openPalette() {
     { g: 'Actions', label: 'Run a container…', icon: 'play', fn: () => runContainerModal() }, { g: 'Actions', label: 'Pull an image…', icon: 'download', fn: pullModal }, { g: 'Actions', label: 'New volume…', icon: 'db', fn: () => newVolumeModal() }, { g: 'Actions', label: 'New Kubernetes cluster…', icon: 'k8s', fn: () => newClusterModal() }, { g: 'Actions', label: 'Storage & external drives', icon: 'disk', fn: () => go('settings/storage') },
     { g: 'Actions', label: 'New build workflow', icon: 'plus', fn: () => go('builds/new') }, { g: 'Actions', label: 'Ask Gemini about memory', icon: 'sparkles', fn: () => go('memory/ai') },
     { g: 'Actions', label: 'Show command output', icon: 'logs', fn: openOutput },
-    ...TOPICS.map(t => ({ g: 'How it works', label: t.title, icon: t.icon, fn: () => go('learn/' + t.id) })), { g: 'Actions', label: live ? 'Turn live refresh off' : 'Turn live refresh on', icon: 'restart', fn: () => setLive(!live) },
+    ...TOPICS.map(t => ({ g: 'How it works', label: t.title, icon: t.icon, fn: () => go('learn/' + t.id) })), { g: 'How it works', label: 'Command reference (all commands)', icon: 'logs', fn: () => go('learn/commands') }, { g: 'Actions', label: live ? 'Turn live refresh off' : 'Turn live refresh on', icon: 'restart', fn: () => setLive(!live) },
     ...cache.workflows.map(w => ({ g: 'Run workflow', label: w.name, icon: 'hammer', fn: () => runWorkflow(w.name) })),
     ...cache.containers.map(c => ({ g: 'Containers', label: c.Names, icon: 'box', hint: c.State, fn: () => openContainer(c.Names) })),
     ...cache.projects.map(p => ({ g: 'Projects', label: p, icon: 'compose', fn: () => go('projects/' + p) })),

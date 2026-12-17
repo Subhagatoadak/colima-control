@@ -233,3 +233,18 @@ footer nav{margin-left:auto;display:flex;gap:18px}
   .band{padding:36px 20px}
   .step{grid-template-columns:1fr}
 }
+/* command reference */
+.cmd-box{margin-top:18px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);padding:4px 16px}
+.cmd-box summary{cursor:pointer;font-weight:650;padding:10px 0}
+.cmd-box[open]{padding-bottom:16px}
+.cmds{display:flex;flex-direction:column;gap:12px}
+.cmd{border:1px solid var(--line);border-radius:12px;background:#fff;padding:12px 14px}
+.cmd.w{border-left:3px solid #e8a33d}
+.cmd-line{display:flex;align-items:flex-start;gap:10px}
+.cmd-line code{flex:1;display:block;background:#0b1530;color:#e2e8ff;border-radius:9px;padding:9px 12px;font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.cmd-line .btn{padding:7px 12px;font-size:13px}
+.cmd p{margin:8px 0 0;color:var(--ink2);font-size:15px}
+.cmd-tag{display:inline-block;font-size:12px;font-weight:650;color:var(--amber);background:#fff4e0;border-radius:99px;padding:1px 9px;margin-right:8px}
+.cmd-group{margin-top:26px}.cmd-group h3{font-size:18px;margin:0 0 10px}
+.cmd-search{width:100%;font:15px var(--sans);padding:11px 14px;border:1px solid var(--line);border-radius:11px;margin:6px 0 4px}
+.doc .note{color:var(--ink3);font-size:14px}
